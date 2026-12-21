@@ -1,0 +1,6 @@
+# nothing secret belongs in this repo - the field-form token is a Vercel
+# environment variable, never a file here
+.env
+.env.*
+.vercel
+node_modules/

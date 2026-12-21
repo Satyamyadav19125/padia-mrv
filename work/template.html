@@ -1,0 +1,904 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Padia MRV</title>
+<link rel="icon" type="image/svg+xml" href="icon.svg">
+<meta name="theme-color" content="#3A6B2F">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=Nunito:wght@400;500;600;700;800&display=swap">
+<style>
+  :root{
+    --bg:#0F1714; --panel:#182420; --panel-2:#1F2E28; --panel-3:#28382F;
+    --ink:#EAF2ED; --muted:#9DB3A9; --faint:#6E837A; --line:#26362F; --line-2:#354A40;
+    --leaf:#7BC24C; --water:#3FB6D6; --gold:#E7B23C; --soil:#D08A4E; --violet:#A78BF0;
+    --flag:#E4703A; --ok:#5FBF7A;
+    --shadow:0 4px 18px rgba(0,0,0,.35); --shadow-lg:0 10px 30px rgba(0,0,0,.5);
+  }
+  html.theme-light{
+    --bg:#F5F1E6; --panel:#FFFFFF; --panel-2:#F3EFE3; --panel-3:#E9E4D5;
+    --ink:#28352A; --muted:#63715F; --faint:#97A088; --line:#E7E1D0; --line-2:#D8D0BB;
+    --leaf:#5C9A3F; --water:#2E8CA8; --gold:#C98A16; --soil:#B5713C; --violet:#7E63C0;
+    --flag:#C95124; --ok:#3E8C57;
+    --shadow:0 2px 10px rgba(40,53,42,.08); --shadow-lg:0 8px 26px rgba(40,53,42,.16);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:"Nunito",system-ui,sans-serif;font-size:14.5px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow:hidden}
+  h1,h2,h3{font-family:"Fraunces",Georgia,serif;font-weight:600;margin:0}
+  button{font-family:inherit;cursor:pointer;color:inherit;border:none;background:none}
+  .num{font-variant-numeric:tabular-nums}
+
+  .app{display:grid;grid-template-columns:1fr 7px clamp(360px, var(--panelw,44vw), 72vw);height:100vh;height:100dvh}
+  .resizer{background:var(--line);cursor:col-resize;position:relative;z-index:600;touch-action:none}
+  .resizer:hover,.resizer.drag{background:var(--leaf)}
+  .resizer::before{content:"";position:absolute;top:50%;left:50%;width:2px;height:26px;transform:translate(-50%,-50%);background:var(--faint);border-radius:2px}
+  @media(max-width:1024px){ html,body{height:auto;overflow-y:auto;overflow-x:hidden} .app{display:block;height:auto}
+    #map{height:var(--maph,44vh);min-height:250px} .resizer{width:100%;height:12px;cursor:row-resize} .resizer::before{width:30px;height:3px} }
+
+  #map{width:100%;height:100%;background:var(--panel-3);z-index:1}
+  .leaflet-container{font-family:"Nunito",sans-serif;background:var(--panel-3)}
+  .leaflet-bar{border:1px solid var(--line-2)!important;border-radius:12px!important;overflow:hidden;box-shadow:var(--shadow-lg)!important}
+  .leaflet-bar a{background:var(--panel)!important;color:var(--ink)!important;border-bottom:1px solid var(--line)!important;width:34px;height:34px;line-height:34px;font-size:18px}
+  .leaflet-bar a:hover{background:var(--panel-2)!important}
+  .leaflet-popup-content-wrapper{background:var(--panel);color:var(--ink);border-radius:13px;border:1px solid var(--line-2);box-shadow:var(--shadow-lg)}
+  .leaflet-popup-tip{background:var(--panel);border:1px solid var(--line-2)}
+  .leaflet-popup-content{margin:12px 14px;font-size:13.5px}
+  .leaflet-control-attribution{background:transparent!important;color:var(--faint)!important;font-size:9px!important}
+  .leaflet-control-attribution a{color:var(--muted)!important}
+  .maplabel{position:absolute;top:14px;left:56px;z-index:500;background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:8px 14px;box-shadow:var(--shadow-lg);pointer-events:none}
+  .maplabel .t{font-family:"Fraunces",serif;font-size:16px;line-height:1;font-weight:600}
+  .maplabel .s{font-size:11px;color:var(--muted);margin-top:2px;font-weight:600}
+  .maplegend{position:absolute;left:14px;bottom:18px;z-index:500;background:var(--panel);border:1px solid var(--line-2);border-radius:12px;padding:10px 13px;box-shadow:var(--shadow-lg);max-width:62%}
+  .maplegend .lt{font-size:10.5px;color:var(--muted);margin-bottom:7px;font-weight:700;text-transform:uppercase;letter-spacing:.03em}
+  .maplegend .cats{display:flex;flex-wrap:wrap;gap:5px 12px;max-width:330px}
+  .maplegend .cats span{font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px;font-weight:600}
+  .maplegend .cats i{width:10px;height:10px;border-radius:3px;flex-shrink:0}
+
+  .side{background:var(--bg);border-left:1px solid var(--line);display:flex;flex-direction:column;min-height:0;overflow-y:auto}
+  @media(max-width:1024px){ .side{border-left:none;border-top:1px solid var(--line)} .content{padding-bottom:40px} .maplegend{max-width:56%} }
+  .brandbar{background:linear-gradient(120deg,#2E5E2A,var(--leaf) 75%);padding:13px 16px;display:flex;align-items:center;gap:11px;color:#fff}
+  html.theme-light .brandbar{background:linear-gradient(120deg,#43772D,#7CB35A)}
+  .logo{width:38px;height:38px;border-radius:11px;background:rgba(255,255,255,.16);display:flex;align-items:center;justify-content:center;font-size:19px;flex-shrink:0;border:1px solid rgba(255,255,255,.25)}
+  .brandbar h1{font-size:20px;line-height:1;color:#fff}
+  .brandbar .s{font-size:10.5px;color:rgba(255,255,255,.85);margin-top:3px;font-weight:700;letter-spacing:.04em;text-transform:uppercase}
+  .brandbar .sp{flex:1}
+  .iconbtn{width:34px;height:34px;border-radius:10px;background:rgba(255,255,255,.15);border:1px solid rgba(255,255,255,.22);color:#fff;font-size:15px;display:flex;align-items:center;justify-content:center}
+  .iconbtn:hover{background:rgba(255,255,255,.26)}
+
+  .stages{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px;padding:12px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .stage{border:1px solid var(--line-2);background:var(--panel-2);border-radius:14px;padding:10px 8px;text-align:center;transition:.12s}
+  .stage .si{font-size:16px;line-height:1}
+  .stage .sl{font-family:"Fraunces",serif;font-size:14px;font-weight:600;margin-top:3px}
+  .stage .ss{font-size:9.5px;color:var(--faint);font-weight:700;text-transform:uppercase;letter-spacing:.04em;margin-top:2px}
+  .stage:hover{background:var(--panel-3)}
+  .stage[aria-selected="true"]{border-color:var(--leaf);background:var(--panel-3);box-shadow:inset 0 0 0 1px var(--leaf)}
+  .stage[aria-selected="true"] .sl{color:var(--leaf)}
+  .stage .badge{display:inline-block;margin-left:5px;background:var(--flag);color:#fff;border-radius:999px;font-size:9.5px;font-weight:800;padding:1px 6px;vertical-align:1px}
+
+  .tabs{display:flex;flex-wrap:wrap;gap:6px;padding:11px 16px;background:var(--panel);border-bottom:1px solid var(--line)}
+  .tabs button{border:1px solid var(--line-2);background:var(--panel-2);color:var(--muted);border-radius:999px;padding:7px 13px;font-size:12.5px;font-weight:700;display:flex;align-items:center;gap:6px;transition:.12s}
+  .tabs button[aria-selected="true"]{color:#0e1714;border-color:transparent;background:var(--leaf)}
+  html.theme-light .tabs button[aria-selected="true"]{color:#fff}
+  .tabs button:hover:not([aria-selected="true"]){background:var(--panel-3)}
+
+  .filters{padding:13px 16px;display:flex;gap:11px;align-items:flex-end;flex-wrap:wrap;background:var(--panel);border-bottom:1px solid var(--line)}
+  .filters .f1{flex:1.6 1 180px} .filters .f2{flex:1 1 130px}
+  @media(max-width:520px){ .filters .f1,.filters .f2{flex:1 1 100%} }
+  .filters .fl{font-size:11px;color:var(--muted);margin:0 0 5px 3px;font-weight:700}
+  .filters input,.filters select{width:100%;background:var(--panel-2);border:1.5px solid var(--line-2);color:var(--ink);border-radius:11px;padding:9px 12px;font-size:14px;font-family:inherit;font-weight:600}
+  .filters input::placeholder{color:var(--faint);font-weight:500}
+  .filters input:focus,.filters select:focus{outline:none;border-color:var(--leaf)}
+
+  .content{padding:16px 16px 48px}
+  .content h2{font-size:21px}
+  .lede{color:var(--muted);font-size:13px;margin:3px 0 13px;font-weight:600}
+  .samplebar{display:flex;align-items:flex-start;gap:9px;background:var(--panel-2);border:1px solid var(--gold);border-left-width:4px;border-radius:12px;padding:10px 13px;margin-bottom:13px;font-size:12.5px;color:var(--muted);font-weight:600}
+  .samplebar b{color:var(--gold);font-weight:800;white-space:nowrap}
+
+  .kpis{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:14px}
+  @media(max-width:520px){ .kpis{grid-template-columns:1fr 1fr} }
+  .kpi{background:var(--panel);border:1px solid var(--line);border-radius:15px;padding:12px 13px;box-shadow:var(--shadow)}
+  .kpi .n{font-family:"Fraunces",serif;font-size:23px;line-height:1;font-variant-numeric:tabular-nums;color:var(--leaf)}
+  .kpi .k{font-size:11px;color:var(--muted);margin-top:5px;line-height:1.25;font-weight:600}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:14px 15px;margin-bottom:12px;box-shadow:var(--shadow)}
+  .card h3{font-family:"Nunito";font-weight:800;font-size:14px;margin-bottom:2px;display:flex;align-items:center;gap:8px}
+  .card .sub{font-size:11.5px;color:var(--faint);margin-bottom:11px;font-weight:600}
+  .facts{display:grid;grid-template-columns:auto 1fr;gap:7px 12px;font-size:13px}
+  .facts .fk{color:var(--muted);font-weight:600} .facts .fv{text-align:right;font-weight:700}
+
+  .row{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:11px 13px;margin-bottom:8px;display:grid;grid-template-columns:auto 1fr auto;gap:11px;align-items:center;cursor:pointer;transition:.12s;box-shadow:var(--shadow);width:100%;text-align:left}
+  .row:hover{border-color:var(--line-2);background:var(--panel-2)}
+  .row.sel{border-color:var(--leaf);box-shadow:inset 0 0 0 1px var(--leaf)}
+  .row .ri{width:34px;height:34px;border-radius:10px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;font-size:15px;flex-shrink:0;border:1px solid var(--line)}
+  .row .rt{font-weight:800;font-size:13.5px}
+  .row .rs{font-size:11.5px;color:var(--muted);font-weight:600;margin-top:1px}
+  .row .rv{text-align:right;font-weight:800;font-variant-numeric:tabular-nums;font-size:14px;white-space:nowrap}
+  .row .rv .u{font-size:10px;color:var(--faint);font-weight:700}
+
+  .chip{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-size:11px;background:var(--panel-2);border:1px solid var(--line-2);color:var(--muted);font-weight:700}
+  .chip.flag{background:var(--flag);color:#fff;border-color:transparent}
+  .chip.ok{background:var(--ok);color:#06240f;border-color:transparent}
+  html.theme-light .chip.ok{color:#fff}
+  .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:9px}
+  .back{border:1px solid var(--line-2);background:var(--panel);color:var(--muted);border-radius:11px;padding:8px 13px;font-size:12.5px;margin-bottom:12px;font-weight:700;box-shadow:var(--shadow)}
+  .back:hover{color:var(--ink);background:var(--panel-2)}
+  .empty{color:var(--faint);font-size:12.5px;text-align:center;padding:20px 0;font-weight:600}
+  .secttl{margin:15px 0 7px;font-family:"Fraunces",serif;font-size:16px;font-weight:600;display:flex;align-items:center;gap:8px}
+
+  /* the pipe gauge - 30 cm of pipe, drawn to scale */
+  .gauge{display:flex;gap:15px;align-items:center}
+  .pipe{width:52px;height:150px;border-radius:9px;border:2px solid var(--line-2);background:var(--panel-2);position:relative;overflow:hidden;flex-shrink:0}
+  .pipe .fill{position:absolute;left:0;right:0;bottom:0;background:linear-gradient(180deg,var(--water),#2b7f99)}
+  .pipe .tick{position:absolute;left:0;right:0;height:1px;background:var(--line-2)}
+  .pipe .tl{position:absolute;right:3px;font-size:8px;color:var(--faint);font-weight:700;transform:translateY(-50%)}
+  .gauge .gv{font-family:"Fraunces",serif;font-size:36px;line-height:1;font-variant-numeric:tabular-nums}
+  .gauge .gu{font-size:13px;color:var(--muted);font-weight:700}
+  .gauge .gw{font-size:12px;color:var(--muted);font-weight:600;margin-top:7px;max-width:190px}
+
+  /* reading history sparkline */
+  .spark{width:100%;height:74px;display:block}
+  .photo{border:1px dashed var(--line-2);border-radius:13px;background:var(--panel-2);height:116px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:5px;color:var(--faint);font-size:11.5px;font-weight:700;text-align:center;padding:0 12px}
+  .photo .pi{font-size:21px;opacity:.65}
+  .bars{display:grid;gap:7px}
+  .bar{display:grid;grid-template-columns:96px 1fr auto;align-items:center;gap:9px;font-size:12px;cursor:pointer}
+  .bar .bn{color:var(--muted);font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .bar .bb{height:12px;border-radius:4px;background:var(--leaf);min-width:2px}
+  .bar .bv{font-size:11.5px;font-weight:700;font-variant-numeric:tabular-nums;text-align:right}
+  .bar:hover .bn{color:var(--ink)}
+  .checkrow{display:grid;grid-template-columns:auto 1fr auto;gap:11px;align-items:center;padding:11px 0;border-bottom:1px solid var(--line)}
+  .checkrow:last-child{border-bottom:none}
+  .checkrow .cn{font-weight:800;font-size:13.5px}
+  .checkrow .cd{font-size:11.5px;color:var(--muted);font-weight:600;margin-top:1px}
+  .checkrow .cc{font-family:"Fraunces",serif;font-size:19px;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
+  .checkrow .cc.z{color:var(--faint)}
+  .checkrow .cc.h{color:var(--flag)}
+</style>
+</head>
+<body>
+<div class="app">
+  <div id="map">
+    <div class="maplabel" id="maplabel"><div class="t">Holdings</div><div class="s">Sample data</div></div>
+    <div class="maplegend" id="maplegend"></div>
+  </div>
+  <div class="resizer" id="resizer" title="Drag to resize"></div>
+  <aside class="side">
+    <div class="brandbar">
+      <div class="logo">🌾</div>
+      <div><h1>Padia MRV</h1><div class="s" id="brandsub">Measurement</div></div>
+      <div class="sp"></div>
+      <button class="iconbtn" id="themebtn" title="Light / dark">◐</button>
+    </div>
+    <div class="stages" id="stages"></div>
+    <div class="tabs" id="tabs"></div>
+    <div class="filters">
+      <div class="f1"><div class="fl">Find a holding or pipe</div><input id="q" placeholder="Plot or pipe no…" autocomplete="off"></div>
+      <div class="f2"><div class="fl">Village</div><select id="village"></select></div>
+    </div>
+    <div class="content" id="content"></div>
+  </aside>
+</div>
+
+<script id="sample" type="application/json">__SAMPLE__</script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script>
+/* =====================================================================
+   Padia MRV
+   One tool, three stages. Measurement is the field record - what was
+   visited, what was read, where and with what photograph. Verification is
+   what the records cannot support. Report is the season in aggregate.
+
+   Field collection happens in the field form. This tool reads it. With no
+   form connected it reads the sample records baked into this page, which
+   are generated and marked as such throughout.
+   ===================================================================== */
+
+const MPD = 111320;            // metres per degree of latitude
+const PIPE_CM = 30;            // the pipe is 30 cm long
+const GPS_SLOP = 30;           // metres of tolerance on a boundary
+const FALL_CM_DAY = 5;         // water leaving faster than this is quicker than soil drains
+const FROZEN_N = 4;            // this many identical readings running is odd
+const GAP_DAYS = 21;           // longer than this without a reading is a gap
+
+/* ------------------------------------------------------------ data */
+let D = null, SRC = 'sample';
+try { D = JSON.parse(document.getElementById('sample').textContent) } catch(e) { D = null }
+
+const state = { stage:'measure', tab:'farms', sel:null, kind:null, q:'', village:'' };
+
+const farmByKey = {}, pipeById = {}, pipeFarm = {};
+let READS = [], readsByFarm = {}, readsByPipe = {};
+
+function indexData(){
+  Object.keys(farmByKey).forEach(k=>delete farmByKey[k]);
+  Object.keys(pipeById).forEach(k=>delete pipeById[k]);
+  readsByFarm = {}; readsByPipe = {};
+  (D.farms||[]).forEach(f=>{
+    farmByKey[f.key]=f;
+    (f.pipes||[]).forEach(p=>{ pipeById[p.id]=p; pipeFarm[p.id]=f.key });
+  });
+  const c = D.cols||[];
+  const ix = n => c.indexOf(n);
+  const I = {id:ix('id'),date:ix('date'),farm:ix('farm'),pipe:ix('pipe'),cm:ix('cm'),lon:ix('lon'),lat:ix('lat'),photo:ix('photo')};
+  READS = (D.rows||[]).map(r=>({
+    id:r[I.id], date:r[I.date], farm:r[I.farm], pipe:r[I.pipe],
+    cm:r[I.cm], lon:r[I.lon], lat:r[I.lat], photo:!!r[I.photo]
+  }));
+  READS.forEach(v=>{
+    (readsByFarm[v.farm]=readsByFarm[v.farm]||[]).push(v);
+    (readsByPipe[v.pipe]=readsByPipe[v.pipe]||[]).push(v);
+  });
+  Object.values(readsByFarm).forEach(a=>a.sort(cmpDate));
+  Object.values(readsByPipe).forEach(a=>a.sort(cmpDate));
+}
+const cmpDate = (a,b)=> a.date<b.date?-1:a.date>b.date?1:0;
+if (D) indexData();
+
+/* ------------------------------------------------------- geometry */
+function inPoly(lat,lon,poly){
+  let hit=false;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++){
+    const yi=poly[i][0],xi=poly[i][1],yj=poly[j][0],xj=poly[j][1];
+    if(((yi>lat)!==(yj>lat)) && (lon < (xj-xi)*(lat-yi)/(yj-yi)+xi)) hit=!hit;
+  }
+  return hit;
+}
+function segDist(lat,lon,a,b){               // metres, equirectangular
+  const k=Math.cos(lat*Math.PI/180);
+  const px=(lon-a[1])*MPD*k, py=(lat-a[0])*MPD;
+  const vx=(b[1]-a[1])*MPD*k, vy=(b[0]-a[0])*MPD;
+  const L=vx*vx+vy*vy;
+  let t = L? (px*vx+py*vy)/L : 0;
+  t = Math.max(0,Math.min(1,t));
+  const dx=px-vx*t, dy=py-vy*t;
+  return Math.sqrt(dx*dx+dy*dy);
+}
+function distToPoly(lat,lon,poly){
+  let m=Infinity;
+  for(let i=0,j=poly.length-1;i<poly.length;j=i++) m=Math.min(m,segDist(lat,lon,poly[j],poly[i]));
+  return m;
+}
+
+/* ---------------------------------------------------------- checks */
+const CHECKS = [
+  {k:'range',  name:'Reading off the pipe',  desc:'Below 0 cm, or longer than the '+PIPE_CM+' cm pipe it is read from.'},
+  {k:'fastfall',name:'Falling faster than drainage',
+   desc:'Water leaving a pipe quicker than '+FALL_CM_DAY+' cm a day. A rise is irrigation, which is how the method works, so a rise is not flagged.'},
+  {k:'frozen', name:'Level unchanged',       desc:FROZEN_N+' readings or more of one pipe at exactly the same level.'},
+  {k:'gap',    name:'Long gap',              desc:'More than '+GAP_DAYS+' days on a holding with no reading.'},
+  {k:'nogps',  name:'No point recorded',     desc:'A pipe with no location, so its readings cannot be placed.'},
+  {k:'outside',name:'Point outside boundary',desc:'A pipe point more than '+GPS_SLOP+' m beyond the boundary drawn for it.'},
+];
+let FLAGS = [];
+
+function days(a,b){ return Math.round((new Date(b)-new Date(a))/86400000) }
+
+function runChecks(){
+  FLAGS = [];
+  const add = (rule,msg,o)=>FLAGS.push(Object.assign({rule,msg},o));
+
+  // per pipe: range, jump, frozen, nogps, outside
+  Object.keys(pipeById).forEach(pid=>{
+    const p = pipeById[pid], fk = pipeFarm[pid], f = farmByKey[fk];
+    const seq = readsByPipe[pid]||[];
+
+    if (p.lat==null || p.lon==null){
+      add('nogps','This pipe has no point recorded, so its '+fmt(seq.length)+' reading'+(seq.length===1?'':'s')+' cannot be placed on the map.',
+          {farm:fk,pipe:pid,n:seq.length});
+    } else if (f && f.poly && !inPoly(p.lat,p.lon,f.poly)){
+      const d = Math.round(distToPoly(p.lat,p.lon,f.poly));
+      if (d > GPS_SLOP) add('outside','The point for this pipe is '+fmt(d)+' m outside the boundary drawn for plot '+fk+'.',
+          {farm:fk,pipe:pid,metres:d});
+      }
+
+
+    seq.forEach((v,i)=>{
+      if (v.cm < 0 || v.cm > PIPE_CM)
+        add('range','A reading of '+v.cm+' cm. The pipe is '+PIPE_CM+' cm long, so this is not a level it can show.',
+            {farm:fk,pipe:pid,date:v.date,read:v.id});
+      if (i>0){
+        const prev = seq[i-1], dd = days(prev.date,v.date);
+        // Only a fall is checked. The pipe refilling is irrigation, which is the method
+        // working as intended, and flagging it would bury everything that matters.
+        if (dd>0 && dd<=7){
+          const rate = (prev.cm - v.cm)/dd;
+          if (rate > FALL_CM_DAY)
+            add('fastfall',prev.cm+' cm down to '+v.cm+' cm across '+dd+' day'+(dd===1?'':'s')+
+                ', a fall of '+rate.toFixed(1)+' cm a day.',
+                {farm:fk,pipe:pid,date:v.date,read:v.id});
+        }
+      }
+    });
+
+    // Unchanged levels are measured as whole runs, so the count reported is the number of
+    // readings that actually repeated - not the point at which the check first noticed.
+    let i0 = 0;
+    while (i0 < seq.length){
+      let i1 = i0;
+      while (i1+1 < seq.length && seq[i1+1].cm === seq[i0].cm) i1++;
+      const n = i1 - i0 + 1;
+      if (n >= FROZEN_N)
+        add('frozen',fmt(n)+' readings running at exactly '+seq[i0].cm.toFixed(1)+' cm, from '+
+            dLabel(seq[i0].date)+' to '+dLabel(seq[i1].date)+'.',
+            {farm:fk,pipe:pid,date:seq[i1].date,read:seq[i1].id});
+      i0 = i1 + 1;
+    }
+  });
+
+  // per holding: gap
+  Object.keys(farmByKey).forEach(fk=>{
+    const seq = readsByFarm[fk]||[];
+    for(let i=1;i<seq.length;i++){
+      const dd = days(seq[i-1].date,seq[i].date);
+      if (dd > GAP_DAYS)
+        add('gap',fmt(dd)+' days between a reading on '+dLabel(seq[i-1].date)+' and the next on '+dLabel(seq[i].date)+'.',
+            {farm:fk,date:seq[i].date});
+    }
+  });
+
+  FLAGS.sort((a,b)=> (b.date||'').localeCompare(a.date||''));
+}
+function flagsFor(rule){ return FLAGS.filter(f=>f.rule===rule) }
+/* runChecks() is called from the init block at the foot of this script: it reports in
+   words and dates, so it has to wait until the formatting below is initialised. */
+
+/* --------------------------------------------------------- format */
+function fmt(n,d){ if(n==null||!isFinite(n))return '—';
+  return Number(n).toLocaleString('en-IN',{minimumFractionDigits:d||0,maximumFractionDigits:d||0}) }
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+function dLabel(s){ if(!s)return '—'; const p=String(s).split('-');
+  return p.length<3? s : (+p[2])+' '+MON[+p[1]-1]+' '+p[0] }
+function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) }
+function waterWord(cm){
+  if (cm<=0)  return 'The pipe is dry. This is the point at which the field is irrigated again.';
+  if (cm<=5)  return 'Nearly dry. Irrigation is due shortly.';
+  if (cm<=15) return 'Drawing down. The water sits below the surface.';
+  if (cm<=20) return 'Standing water in the pipe.';
+  return 'Full. The field has been irrigated recently.';
+}
+
+/* ------------------------------------------------------------ map */
+let map, layerFarms, layerPipes, baseSat, basePlain;
+function initMap(){
+  map = L.map('map',{zoomControl:true,attributionControl:true}).setView([30.37,76.40],11);
+  baseSat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',
+    {maxZoom:19,attribution:'Esri'}).addTo(map);
+  layerFarms = L.layerGroup().addTo(map);
+  layerPipes = L.layerGroup().addTo(map);
+  drawMap();
+  fitAll();
+}
+function farmColour(f){
+  const seq = readsByFarm[f.key]||[];
+  if (!seq.length) return var_('--faint');
+  const bad = FLAGS.some(x=>x.farm===f.key);
+  return bad ? var_('--flag') : var_('--leaf');
+}
+function var_(n){ return getComputedStyle(document.documentElement).getPropertyValue(n).trim() }
+
+function drawMap(){
+  if (!map) return;
+  layerFarms.clearLayers(); layerPipes.clearLayers();
+  const showFarms = true, selKind = state.kind, sel = state.sel;
+  (D.farms||[]).forEach(f=>{
+    if (!f.poly) return;
+    if (state.village && f.village !== state.village) return;
+    const isSel = (selKind==='farm' && sel===f.key) ||
+                  (selKind==='pipe' && pipeFarm[sel]===f.key) ||
+                  (selKind==='read' && readById(sel) && readById(sel).farm===f.key);
+    const col = isSel ? var_('--gold') : farmColour(f);
+    L.polygon(f.poly,{color:col,weight:isSel?3:1.6,fillColor:col,fillOpacity:isSel?.3:.14})
+      .bindPopup(popupFarm(f))
+      .on('click',()=>select('farm',f.key))
+      .addTo(layerFarms);
+  });
+  (D.farms||[]).forEach(f=>{
+    if (state.village && f.village !== state.village) return;
+    (f.pipes||[]).forEach(p=>{
+      if (p.lat==null) return;
+      const isSel = (selKind==='pipe' && sel===p.id);
+      const out = f.poly && !inPoly(p.lat,p.lon,f.poly) && distToPoly(p.lat,p.lon,f.poly) > GPS_SLOP;
+      const col = isSel? var_('--gold') : (out? var_('--flag') : var_('--water'));
+      L.circleMarker([p.lat,p.lon],{radius:isSel?8:5,color:'#fff',weight:1.5,fillColor:col,fillOpacity:1})
+        .bindPopup(popupPipe(p,f))
+        .on('click',()=>select('pipe',p.id))
+        .addTo(layerPipes);
+    });
+  });
+  drawLegend();
+}
+function popupFarm(f){
+  const seq = readsByFarm[f.key]||[];
+  const last = seq[seq.length-1];
+  return '<div><b style="font-family:Fraunces,serif;font-size:16px">Plot '+esc(f.key)+'</b>'+
+    '<div style="color:var(--muted);font-size:11.5px">'+esc(f.village)+' · '+f.acres+' acres</div>'+
+    '<div style="margin-top:7px;font-size:12.5px">'+fmt((f.pipes||[]).length)+' pipe'+((f.pipes||[]).length===1?'':'s')+
+    ' · '+fmt(seq.length)+' reading'+(seq.length===1?'':'s')+
+    (last? '<br>last read '+dLabel(last.date)+' at '+last.cm+' cm':'')+'</div></div>';
+}
+function popupPipe(p,f){
+  const seq = readsByPipe[p.id]||[];
+  const last = seq[seq.length-1];
+  return '<div><b style="font-family:Fraunces,serif;font-size:16px">Pipe '+esc(p.id)+'</b>'+
+    '<div style="color:var(--muted);font-size:11.5px">plot '+esc(f.key)+' · '+esc(f.village)+'</div>'+
+    '<div style="margin-top:7px;font-size:12.5px">'+fmt(seq.length)+' reading'+(seq.length===1?'':'s')+
+    (last? '<br>last read '+dLabel(last.date)+' at '+last.cm+' cm':'')+'</div></div>';
+}
+function drawLegend(){
+  const el = document.getElementById('maplegend');
+  const cats = state.stage==='verify'
+    ? [['--flag','Something to look at'],['--leaf','Nothing flagged'],['--faint','No reading']]
+    : [['--leaf','Holding'],['--water','Pipe'],['--gold','Selected']];
+  el.innerHTML = '<div class="lt">'+(state.stage==='verify'?'Checks':'Field record')+'</div><div class="cats">'+
+    cats.map(c=>'<span><i style="background:'+var_(c[0])+'"></i>'+c[1]+'</span>').join('')+'</div>';
+}
+function fitAll(){
+  const pts = [];
+  (D.farms||[]).forEach(f=>{ if(!state.village||f.village===state.village){ (f.poly||[]).forEach(p=>pts.push(p)) } });
+  if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.12));
+}
+function focusFarm(k){ const f=farmByKey[k]; if(f&&f.poly&&map) map.fitBounds(L.latLngBounds(f.poly).pad(0.6)) }
+function focusPipe(id){ const p=pipeById[id]; if(p&&p.lat!=null&&map) map.setView([p.lat,p.lon],17) }
+function readById(id){ return READS.find(v=>v.id===id) }
+
+/* ----------------------------------------------------------- shell */
+const STAGES = [
+  {k:'measure',icon:'📍',label:'Measurement',sub:'Field record',tabs:[
+    {k:'farms',   icon:'🧭',label:'Holdings'},
+    {k:'pipes',   icon:'🔧',label:'Pipes'},
+    {k:'readings',icon:'💧',label:'Readings'}]},
+  {k:'verify', icon:'🚩',label:'Verification',sub:'Checks',tabs:[
+    {k:'checks',   icon:'🚩',label:'Checks'},
+    {k:'locations',icon:'📍',label:'Locations'}]},
+  {k:'report', icon:'📊',label:'Report',sub:'Kharif 2025',tabs:[
+    {k:'season',  icon:'📊',label:'Season'},
+    {k:'water',   icon:'💧',label:'Water'},
+    {k:'villages',icon:'🏘',label:'Villages'}]},
+];
+const stageOf = k => STAGES.find(s=>s.k===k);
+
+function setStage(k){
+  state.stage = k; state.sel = null; state.kind = null;
+  state.tab = stageOf(k).tabs[0].k;
+  render(); drawMap();
+}
+function setTab(k){ state.tab = k; state.sel=null; state.kind=null; render(); drawMap() }
+function select(kind,id){
+  state.kind = kind; state.sel = id;
+  if (kind==='farm'){ state.stage='measure'; state.tab='farms'; focusFarm(id) }
+  if (kind==='pipe'){ state.stage='measure'; state.tab='pipes'; focusPipe(id) }
+  if (kind==='read'){ const v=readById(id); state.stage='measure'; state.tab='readings'; if(v) focusPipe(v.pipe) }
+  render(); drawMap();
+  document.querySelector('.side').scrollTop = 0;
+}
+
+function renderStages(){
+  document.getElementById('stages').innerHTML = STAGES.map(s=>{
+    const n = s.k==='verify' ? FLAGS.length : 0;
+    return '<button class="stage" aria-selected="'+(state.stage===s.k)+'" data-stage="'+s.k+'">'+
+      '<div class="si">'+s.icon+'</div><div class="sl">'+s.label+
+      (n? '<span class="badge">'+fmt(n)+'</span>':'')+'</div><div class="ss">'+s.sub+'</div></button>';
+  }).join('');
+  document.getElementById('brandsub').textContent = stageOf(state.stage).label;
+}
+function renderTabs(){
+  document.getElementById('tabs').innerHTML = stageOf(state.stage).tabs.map(t=>
+    '<button aria-selected="'+(state.tab===t.k)+'" data-tab="'+t.k+'">'+t.icon+' '+t.label+'</button>').join('');
+}
+function sampleBar(){
+  if (SRC!=='sample') return '';
+  return '<div class="samplebar"><b>Sample data</b><span>'+esc(D.note)+'</span></div>';
+}
+function matches(f){
+  if (state.village && f.village!==state.village) return false;
+  if (!state.q) return true;
+  const q = state.q.toLowerCase();
+  return f.key.toLowerCase().includes(q) || (f.village||'').toLowerCase().includes(q) ||
+         (f.pipes||[]).some(p=>p.id.toLowerCase().includes(q));
+}
+function visibleFarms(){ return (D.farms||[]).filter(matches) }
+
+/* ---------------------------------------------------------- views */
+function render(){
+  renderStages(); renderTabs();
+  const c = document.getElementById('content');
+  const v = {
+    farms:viewFarms, pipes:viewPipes, readings:viewReadings,
+    checks:viewChecks, locations:viewLocations,
+    season:viewSeason, water:viewWater, villages:viewVillages,
+  }[state.tab];
+  c.innerHTML = v ? v() : '<div class="empty">Nothing here.</div>';
+  bind();
+  setMapLabel();
+}
+function setMapLabel(){
+  const t = stageOf(state.stage).tabs.find(x=>x.k===state.tab) || {label:''};
+  let sub = state.village || 'All villages';
+  if (state.kind==='farm') sub = 'Plot '+state.sel;
+  if (state.kind==='pipe') sub = 'Pipe '+state.sel;
+  if (state.kind==='read'){ const r=readById(state.sel); if(r) sub = 'Pipe '+r.pipe+' · '+dLabel(r.date) }
+  document.getElementById('maplabel').innerHTML =
+    '<div class="t">'+esc(t.label)+'</div><div class="s">'+esc(sub)+'</div>';
+}
+
+/* --- Measurement: holdings --- */
+function viewFarms(){
+  if (state.kind==='farm' && farmByKey[state.sel]) return cardFarm(farmByKey[state.sel]);
+  const list = visibleFarms();
+  return '<h2>Holdings</h2><div class="lede">Every holding on the project, with the pipes registered on it and what has been read.</div>'+
+    sampleBar()+
+    (list.length? list.map(f=>{
+      const seq = readsByFarm[f.key]||[];
+      const last = seq[seq.length-1];
+      const nf = FLAGS.filter(x=>x.farm===f.key).length;
+      return '<button class="row" data-sel="farm" data-id="'+esc(f.key)+'">'+
+        '<div class="ri">🧭</div><div><div class="rt">Plot '+esc(f.key)+
+        (nf? ' <span class="chip flag">'+fmt(nf)+'</span>':'')+'</div>'+
+        '<div class="rs">'+esc(f.village)+' · '+f.acres+' acres · '+fmt((f.pipes||[]).length)+' pipe'+((f.pipes||[]).length===1?'':'s')+'</div></div>'+
+        '<div class="rv">'+(last? last.cm+'<span class="u"> cm</span>':'—')+
+        '<div class="rs" style="text-align:right">'+(last?dLabel(last.date):'no reading')+'</div></div></button>';
+    }).join('') : '<div class="empty">No holding matches.</div>');
+}
+function cardFarm(f){
+  const seq = readsByFarm[f.key]||[];
+  const last = seq[seq.length-1];
+  const fl = FLAGS.filter(x=>x.farm===f.key);
+  const dry = seq.filter(v=>v.cm<=0).length;
+  return '<button class="back" data-back="1">← All holdings</button>'+
+    '<div class="card"><h3>🧭 Plot '+esc(f.key)+'</h3><div class="sub">'+esc(f.village)+' · '+f.acres+' acres</div>'+
+    '<div class="facts">'+
+      fact('Pipes registered',fmt((f.pipes||[]).length))+
+      fact('Readings on file',fmt(seq.length))+
+      fact('First reading',seq.length?dLabel(seq[0].date):'—')+
+      fact('Latest reading',last?dLabel(last.date):'—')+
+      fact('Latest level',last? last.cm+' cm':'—')+
+      fact('Times the pipe was dry',fmt(dry))+
+    '</div>'+
+    (fl.length? '<div class="chips"><span class="chip flag">'+fmt(fl.length)+' to look at</span></div>'
+              : '<div class="chips"><span class="chip ok">Nothing flagged</span></div>')+
+    '</div>'+
+    '<div class="secttl">🔧 Pipes on this holding</div>'+
+    (f.pipes||[]).map(p=>{
+      const s2 = readsByPipe[p.id]||[], l2 = s2[s2.length-1];
+      return '<button class="row" data-sel="pipe" data-id="'+esc(p.id)+'"><div class="ri">🔧</div>'+
+        '<div><div class="rt">Pipe '+esc(p.id)+'</div><div class="rs">'+
+        (p.lat==null? 'no point recorded' : p.lat.toFixed(5)+', '+p.lon.toFixed(5))+
+        ' · '+fmt(s2.length)+' reading'+(s2.length===1?'':'s')+'</div></div>'+
+        '<div class="rv">'+(l2? l2.cm+'<span class="u"> cm</span>':'—')+'</div></button>';
+    }).join('')+
+    '<div class="secttl">💧 Latest readings</div>'+
+    seq.slice(-6).reverse().map(rowRead).join('');
+}
+function fact(k,v){ return '<div class="fk">'+k+'</div><div class="fv">'+v+'</div>' }
+
+/* --- Measurement: pipes --- */
+function viewPipes(){
+  if (state.kind==='pipe' && pipeById[state.sel]) return cardPipe(pipeById[state.sel]);
+  const rows = [];
+  visibleFarms().forEach(f=>(f.pipes||[]).forEach(p=>rows.push({p,f})));
+  return '<h2>Pipes</h2><div class="lede">Each pipe registered in the field, where it stands and what it has recorded.</div>'+
+    sampleBar()+
+    (rows.length? rows.map(({p,f})=>{
+      const s2 = readsByPipe[p.id]||[], l2 = s2[s2.length-1];
+      const noPt = p.lat==null;
+      return '<button class="row" data-sel="pipe" data-id="'+esc(p.id)+'"><div class="ri">🔧</div>'+
+        '<div><div class="rt">Pipe '+esc(p.id)+(noPt?' <span class="chip flag">no point</span>':'')+'</div>'+
+        '<div class="rs">plot '+esc(f.key)+' · '+esc(f.village)+' · '+fmt(s2.length)+' reading'+(s2.length===1?'':'s')+'</div></div>'+
+        '<div class="rv">'+(l2? l2.cm+'<span class="u"> cm</span>':'—')+
+        '<div class="rs" style="text-align:right">'+(l2?dLabel(l2.date):'—')+'</div></div></button>';
+    }).join('') : '<div class="empty">No pipe matches.</div>');
+}
+function cardPipe(p){
+  const fk = pipeFarm[p.id], f = farmByKey[fk];
+  const seq = readsByPipe[p.id]||[];
+  const last = seq[seq.length-1];
+  const fl = FLAGS.filter(x=>x.pipe===p.id);
+  const lo = seq.length? Math.min(...seq.map(v=>v.cm)) : null;
+  const hi = seq.length? Math.max(...seq.map(v=>v.cm)) : null;
+  return '<button class="back" data-back="1">← All pipes</button>'+
+    '<div class="card"><h3>🔧 Pipe '+esc(p.id)+'</h3><div class="sub">plot '+esc(fk)+' · '+esc(f?f.village:'')+'</div>'+
+    (last? gauge(last.cm, 'Latest reading, '+dLabel(last.date)) : '<div class="empty">No reading on this pipe.</div>')+
+    '</div>'+
+    (seq.length>1? '<div class="card"><h3>Level through the season</h3><div class="sub">'+
+      fmt(seq.length)+' readings · '+dLabel(seq[0].date)+' to '+dLabel(last.date)+'</div>'+spark(seq)+'</div>' : '')+
+    '<div class="card"><h3>Where it stands</h3><div class="sub">The point recorded for this pipe</div><div class="facts">'+
+      fact('Point',p.lat==null?'not recorded':p.lat.toFixed(5)+', '+p.lon.toFixed(5))+
+      fact('Inside its boundary', p.lat==null? '—' : (f&&f.poly? (inPoly(p.lat,p.lon,f.poly)?'Yes':
+            Math.round(distToPoly(p.lat,p.lon,f.poly))+' m outside') : '—'))+
+      fact('Lowest level',lo==null?'—':lo+' cm')+
+      fact('Highest level',hi==null?'—':hi+' cm')+
+    '</div>'+
+    (fl.length? '<div class="chips">'+fl.map(x=>'<span class="chip flag">'+esc(checkName(x.rule))+'</span>').join('')+'</div>':'')+
+    '</div>'+
+    '<div class="secttl">💧 Readings</div>'+
+    seq.slice().reverse().slice(0,24).map(rowRead).join('');
+}
+function checkName(k){ const c=CHECKS.find(x=>x.k===k); return c?c.name:k }
+
+function gauge(cm,label){
+  const pct = Math.max(0,Math.min(100, cm/PIPE_CM*100));
+  let ticks='';
+  [0,10,20,30].forEach(t=>{ const y=100-(t/PIPE_CM*100);
+    ticks += '<div class="tick" style="bottom:'+(t/PIPE_CM*100)+'%"></div><div class="tl" style="bottom:'+(t/PIPE_CM*100)+'%">'+t+'</div>'; });
+  return '<div class="gauge"><div class="pipe"><div class="fill" style="height:'+pct+'%"></div>'+ticks+'</div>'+
+    '<div><div><span class="gv">'+cm+'</span> <span class="gu">cm</span></div>'+
+    '<div class="gw">'+esc(label)+'</div><div class="gw">'+waterWord(cm)+'</div></div></div>';
+}
+function spark(seq){
+  const W=320,H=74,pad=4;
+  const n=seq.length;
+  const x=i=> pad + i*(W-2*pad)/Math.max(1,n-1);
+  const y=v=> H-pad - (Math.max(0,Math.min(PIPE_CM,v))/PIPE_CM)*(H-2*pad);
+  const d = seq.map((v,i)=> (i?'L':'M')+x(i).toFixed(1)+' '+y(v.cm).toFixed(1)).join(' ');
+  const area = d+' L'+x(n-1).toFixed(1)+' '+(H-pad)+' L'+x(0).toFixed(1)+' '+(H-pad)+' Z';
+  return '<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">'+
+    '<path d="'+area+'" fill="'+var_('--water')+'" opacity=".16"/>'+
+    '<path d="'+d+'" fill="none" stroke="'+var_('--water')+'" stroke-width="1.8" stroke-linejoin="round"/>'+
+    '</svg>';
+}
+
+/* --- Measurement: readings --- */
+function rowRead(v){
+  return '<button class="row" data-sel="read" data-id="'+v.id+'"><div class="ri">💧</div>'+
+    '<div><div class="rt">'+dLabel(v.date)+'</div><div class="rs">pipe '+esc(v.pipe)+' · plot '+esc(v.farm)+
+    (v.photo?' · photograph':'')+'</div></div>'+
+    '<div class="rv">'+v.cm+'<span class="u"> cm</span></div></button>';
+}
+function viewReadings(){
+  if (state.kind==='read' && readById(state.sel)) return cardRead(readById(state.sel));
+  const ok = {}; visibleFarms().forEach(f=>ok[f.key]=1);
+  const list = READS.filter(v=>ok[v.farm] && (!state.q ||
+    v.pipe.toLowerCase().includes(state.q.toLowerCase()) || v.farm.toLowerCase().includes(state.q.toLowerCase())))
+    .slice().reverse();
+  const shown = list.slice(0,120);
+  return '<h2>Readings</h2><div class="lede">Every reading on file, newest first — the level in the pipe, where it was taken and whether a photograph came with it.</div>'+
+    sampleBar()+
+    '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(list.length)+'</div><div class="k">readings</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(list.filter(v=>v.photo).length)+'</div><div class="k">with a photograph</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(list.filter(v=>v.cm<=0).length)+'</div><div class="k">dry pipe</div></div></div>'+
+    (shown.length? shown.map(rowRead).join('') : '<div class="empty">No reading matches.</div>')+
+    (list.length>shown.length? '<div class="empty">Showing the '+fmt(shown.length)+' most recent of '+fmt(list.length)+'.</div>':'');
+}
+function cardRead(v){
+  const f = farmByKey[v.farm], p = pipeById[v.pipe];
+  const seq = readsByPipe[v.pipe]||[];
+  const i = seq.findIndex(x=>x.id===v.id);
+  const prev = i>0? seq[i-1] : null;
+  const fl = FLAGS.filter(x=>x.read===v.id);
+  let where = 'not recorded';
+  if (v.lat!=null && f && f.poly){
+    where = inPoly(v.lat,v.lon,f.poly) ? 'Inside the boundary of plot '+v.farm
+          : Math.round(distToPoly(v.lat,v.lon,f.poly))+' m outside plot '+v.farm;
+  } else if (v.lat!=null) where = v.lat.toFixed(5)+', '+v.lon.toFixed(5);
+  return '<button class="back" data-back="1">← All readings</button>'+
+    '<div class="card"><h3>💧 '+dLabel(v.date)+'</h3><div class="sub">pipe '+esc(v.pipe)+' · plot '+esc(v.farm)+' · '+esc(f?f.village:'')+'</div>'+
+    gauge(v.cm,'Water level in the pipe')+
+    (fl.length? '<div class="chips">'+fl.map(x=>'<span class="chip flag">'+esc(checkName(x.rule))+'</span>').join('')+'</div>':'')+
+    '</div>'+
+    '<div class="card"><h3>📷 Photograph</h3><div class="sub">'+(v.photo?'Recorded with this reading':'Not recorded with this reading')+'</div>'+
+    '<div class="photo"><div class="pi">'+(v.photo?'🖼':'—')+'</div>'+
+    (v.photo? 'The photograph itself is not part of the sample data.' : 'No photograph came with this reading.')+'</div></div>'+
+    '<div class="card"><h3>📍 Where and when</h3><div class="sub">The point the reading was taken at</div><div class="facts">'+
+      fact('Date',dLabel(v.date))+
+      fact('Point',v.lat==null?'not recorded':v.lat.toFixed(5)+', '+v.lon.toFixed(5))+
+      fact('Against the boundary',where)+
+      fact('Previous reading',prev? prev.cm+' cm on '+dLabel(prev.date) : 'none on this pipe')+
+      fact('Change',prev? (v.cm-prev.cm>0?'+':'')+(v.cm-prev.cm).toFixed(1)+' cm over '+fmt(days(prev.date,v.date))+' days' : '—')+
+    '</div></div>';
+}
+
+/* --- Verification --- */
+function viewChecks(){
+  if (state.kind==='rule'){
+    const rule = state.sel, c = CHECKS.find(x=>x.k===rule), list = flagsFor(rule);
+    return '<button class="back" data-back="1">← All checks</button>'+
+      '<div class="card"><h3>🚩 '+esc(c.name)+'</h3><div class="sub">'+esc(c.desc)+'</div>'+
+      '<div class="facts">'+fact('Records flagged',fmt(list.length))+'</div></div>'+
+      (list.length? list.map(x=>
+        '<button class="row" data-sel="'+(x.read?'read':(x.pipe?'pipe':'farm'))+'" data-id="'+esc(x.read||x.pipe||x.farm)+'">'+
+        '<div class="ri">🚩</div><div><div class="rt">'+(x.pipe? 'Pipe '+esc(x.pipe) : 'Plot '+esc(x.farm))+'</div>'+
+        '<div class="rs">'+esc(x.msg)+'</div></div>'+
+        '<div class="rv" style="font-size:11.5px;color:var(--muted)">'+(x.date?dLabel(x.date):'')+'</div></button>').join('')
+        : '<div class="empty">Nothing flagged by this check.</div>');
+  }
+  const total = FLAGS.length;
+  const recs = new Set(FLAGS.map(f=>f.read||f.pipe||f.farm)).size;
+  return '<h2>Verification</h2><div class="lede">'+fmt(CHECKS.length)+' checks run over every reading on file. Each one states what it looked for and what it found.</div>'+
+    sampleBar()+
+    '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(READS.length)+'</div><div class="k">readings checked</div></div>'+
+    '<div class="kpi"><div class="n num" style="color:'+(total?'var(--flag)':'var(--ok)')+'">'+fmt(total)+'</div><div class="k">to look at</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(recs)+'</div><div class="k">records involved</div></div></div>'+
+    '<div class="card"><h3>The checks</h3><div class="sub">Select a check to see what it found</div>'+
+    CHECKS.map(c=>{ const n = flagsFor(c.k).length;
+      return '<div class="checkrow" data-rule="'+c.k+'" style="cursor:pointer">'+
+        '<div class="ri" style="width:30px;height:30px;border-radius:9px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;border:1px solid var(--line)">'+(n?'🚩':'✓')+'</div>'+
+        '<div><div class="cn">'+esc(c.name)+'</div><div class="cd">'+esc(c.desc)+'</div></div>'+
+        '<div class="cc num '+(n?'h':'z')+'">'+fmt(n)+'</div></div>';
+    }).join('')+'</div>'+
+    (D.seeded && D.seeded.length ? '<div class="card"><h3>⚠ Anomalies placed in the sample</h3>'+
+      '<div class="sub">These were written into the sample records on purpose, so each check has something to find</div>'+
+      '<div class="facts">'+D.seeded.map(s=>fact(checkName(s.check), esc(s.what))).join('')+'</div></div>' : '');
+}
+function viewLocations(){
+  const rows = [];
+  (D.farms||[]).forEach(f=>{
+    if (state.village && f.village!==state.village) return;
+    (f.pipes||[]).forEach(p=>{
+      let status, col, d=null;
+      if (p.lat==null){ status='No point recorded'; col='--faint' }
+      else if (!f.poly){ status='No boundary to check against'; col='--faint' }
+      else if (inPoly(p.lat,p.lon,f.poly)){ status='Inside the boundary'; col='--ok' }
+      else { d = Math.round(distToPoly(p.lat,p.lon,f.poly));
+             status = d<=GPS_SLOP ? d+' m out, within tolerance' : d+' m outside the boundary';
+             col = d<=GPS_SLOP ? '--gold' : '--flag' }
+      rows.push({p,f,status,col,d});
+    });
+  });
+  const bad = rows.filter(r=>r.col==='--flag').length;
+  const none = rows.filter(r=>r.col==='--faint').length;
+  return '<h2>Locations</h2><div class="lede">Every pipe point tested against the boundary drawn for its holding, with '+GPS_SLOP+' m of tolerance.</div>'+
+    sampleBar()+
+    '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(rows.length-bad-none)+'</div><div class="k">points sitting right</div></div>'+
+    '<div class="kpi"><div class="n num" style="color:var(--flag)">'+fmt(bad)+'</div><div class="k">outside the boundary</div></div>'+
+    '<div class="kpi"><div class="n num" style="color:var(--faint)">'+fmt(none)+'</div><div class="k">no point recorded</div></div></div>'+
+    rows.map(r=>'<button class="row" data-sel="pipe" data-id="'+esc(r.p.id)+'"><div class="ri">📍</div>'+
+      '<div><div class="rt">Pipe '+esc(r.p.id)+'</div><div class="rs">plot '+esc(r.f.key)+' · '+esc(r.f.village)+'</div></div>'+
+      '<div class="rv" style="font-size:11.5px;color:'+var_(r.col)+'">'+esc(r.status)+'</div></button>').join('');
+}
+
+/* --- Report --- */
+function seasonStats(){
+  const list = READS;
+  const dry = list.filter(v=>v.cm<=0).length;
+  const avg = list.length? list.reduce((s,v)=>s+v.cm,0)/list.length : 0;
+  const farms = Object.keys(farmByKey).length;
+  const acres = (D.farms||[]).reduce((s,f)=>s+(f.acres||0),0);
+  const pipes = Object.values(farmByKey).reduce((s,f)=>s+(f.pipes||[]).length,0);
+  return {list,dry,avg,farms,acres,pipes};
+}
+function viewSeason(){
+  const s = seasonStats();
+  const first = READS.length? READS[0].date : null, last = READS.length? READS[READS.length-1].date : null;
+  return '<h2>'+esc(D.season||'Season')+'</h2><div class="lede">The season as it stands across every holding on the project.</div>'+
+    sampleBar()+
+    '<div class="kpis">'+
+    '<div class="kpi"><div class="n num">'+fmt(s.farms)+'</div><div class="k">holdings</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(s.acres,1)+'</div><div class="k">acres</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(s.pipes)+'</div><div class="k">pipes</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(s.list.length)+'</div><div class="k">readings</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(s.avg,1)+'</div><div class="k">average level, cm</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(s.dry)+'</div><div class="k">dry-pipe readings</div></div>'+
+    '</div>'+
+    '<div class="card"><h3>The season</h3><div class="sub">What the record covers</div><div class="facts">'+
+      fact('First reading',dLabel(first))+
+      fact('Latest reading',dLabel(last))+
+      fact('Readings with a photograph',fmt(READS.filter(v=>v.photo).length)+' of '+fmt(READS.length))+
+      fact('Records to look at',fmt(FLAGS.length))+
+    '</div></div>'+
+    '<div class="card"><h3>💧 What the readings show</h3><div class="sub">Alternate wetting and drying holds the water below the surface between irrigations</div>'+
+    '<div class="facts">'+
+      fact('Dry pipe, irrigation due',fmt(s.dry)+' readings')+
+      fact('Below 15 cm',fmt(READS.filter(v=>v.cm>0&&v.cm<15).length)+' readings')+
+      fact('15 cm and above',fmt(READS.filter(v=>v.cm>=15).length)+' readings')+
+    '</div></div>';
+}
+function viewWater(){
+  const bands = [
+    {k:'Dry (0 cm)',      t:v=>v.cm<=0,            c:'--soil'},
+    {k:'1 – 5 cm',        t:v=>v.cm>0&&v.cm<=5,    c:'--gold'},
+    {k:'6 – 15 cm',       t:v=>v.cm>5&&v.cm<=15,   c:'--leaf'},
+    {k:'16 – 25 cm',      t:v=>v.cm>15&&v.cm<=25,  c:'--water'},
+    {k:'Above 25 cm',     t:v=>v.cm>25,            c:'--violet'},
+  ];
+  const max = Math.max(1,...bands.map(b=>READS.filter(b.t).length));
+  return '<h2>Water</h2><div class="lede">Where the water sat in the pipe across every reading on file.</div>'+
+    sampleBar()+
+    '<div class="card"><h3>Level recorded</h3><div class="sub">'+fmt(READS.length)+' readings, grouped by depth</div><div class="bars">'+
+    bands.map(b=>{ const n=READS.filter(b.t).length;
+      return '<div class="bar"><div class="bn">'+b.k+'</div>'+
+        '<div class="bb" style="width:'+(n/max*100)+'%;background:'+var_(b.c)+'"></div>'+
+        '<div class="bv num">'+fmt(n)+'</div></div>';
+    }).join('')+'</div></div>'+
+    '<div class="card"><h3>Pipes by average level</h3><div class="sub">Across the season</div><div class="bars">'+
+    Object.keys(readsByPipe).map(pid=>{
+      const s2=readsByPipe[pid]; return {pid,avg:s2.reduce((a,v)=>a+v.cm,0)/s2.length};
+    }).sort((a,b)=>b.avg-a.avg).slice(0,14).map(r=>
+      '<div class="bar" data-sel="pipe" data-id="'+esc(r.pid)+'"><div class="bn">'+esc(r.pid)+'</div>'+
+      '<div class="bb" style="width:'+(r.avg/PIPE_CM*100)+'%;background:'+var_('--water')+'"></div>'+
+      '<div class="bv num">'+r.avg.toFixed(1)+'</div></div>').join('')+'</div></div>';
+}
+function viewVillages(){
+  const by = {};
+  (D.farms||[]).forEach(f=>{
+    const v = by[f.village] = by[f.village] || {farms:0,acres:0,pipes:0,reads:0,flags:0};
+    v.farms++; v.acres+=f.acres||0; v.pipes+=(f.pipes||[]).length;
+    v.reads += (readsByFarm[f.key]||[]).length;
+    v.flags += FLAGS.filter(x=>x.farm===f.key).length;
+  });
+  const keys = Object.keys(by).sort();
+  const max = Math.max(1,...keys.map(k=>by[k].reads));
+  return '<h2>Villages</h2><div class="lede">The project by village.</div>'+
+    sampleBar()+
+    '<div class="card"><h3>Readings by village</h3><div class="sub">'+fmt(keys.length)+' villages</div><div class="bars">'+
+    keys.map(k=>'<div class="bar"><div class="bn">'+esc(k)+'</div>'+
+      '<div class="bb" style="width:'+(by[k].reads/max*100)+'%"></div>'+
+      '<div class="bv num">'+fmt(by[k].reads)+'</div></div>').join('')+'</div></div>'+
+    keys.map(k=>{ const v=by[k];
+      return '<div class="card"><h3>🏘 '+esc(k)+'</h3><div class="facts">'+
+        fact('Holdings',fmt(v.farms))+fact('Acres',fmt(v.acres,1))+fact('Pipes',fmt(v.pipes))+
+        fact('Readings',fmt(v.reads))+fact('To look at',fmt(v.flags))+'</div></div>';
+    }).join('');
+}
+
+/* ----------------------------------------------------------- bind */
+function bind(){
+  document.querySelectorAll('[data-sel]').forEach(el=>{
+    el.onclick = ()=> select(el.getAttribute('data-sel'), coerce(el.getAttribute('data-id')));
+  });
+  document.querySelectorAll('[data-back]').forEach(el=>{
+    el.onclick = ()=>{ state.sel=null; state.kind=null; render(); drawMap(); fitAll() };
+  });
+  document.querySelectorAll('[data-rule]').forEach(el=>{
+    el.onclick = ()=>{ state.kind='rule'; state.sel=el.getAttribute('data-rule'); render() };
+  });
+}
+function coerce(s){ return /^\d+$/.test(s) ? parseInt(s,10) : s }
+
+document.getElementById('stages').onclick = e=>{
+  const b = e.target.closest('[data-stage]'); if(b) setStage(b.getAttribute('data-stage'));
+};
+document.getElementById('tabs').onclick = e=>{
+  const b = e.target.closest('[data-tab]'); if(b) setTab(b.getAttribute('data-tab'));
+};
+document.getElementById('q').oninput = e=>{ state.q = e.target.value.trim(); state.sel=null; state.kind=null; render(); drawMap() };
+document.getElementById('themebtn').onclick = ()=>{
+  const l = document.documentElement.classList.toggle('theme-light');
+  try{ localStorage.setItem('mrv-theme', l?'light':'dark') }catch(e){}
+  drawMap(); render();
+};
+(function initTheme(){
+  let t=null; try{ t=localStorage.getItem('mrv-theme') }catch(e){}
+  if (t==='light') document.documentElement.classList.add('theme-light');
+})();
+
+(function initVillage(){
+  const sel = document.getElementById('village');
+  const vs = (D.villages||[]).slice().sort();
+  sel.innerHTML = '<option value="">All villages ('+vs.length+')</option>'+
+    vs.map(v=>'<option value="'+esc(v)+'">'+esc(v)+'</option>').join('');
+  sel.onchange = ()=>{ state.village = sel.value; state.sel=null; state.kind=null; render(); drawMap(); fitAll() };
+})();
+
+/* panel resizer */
+(function initResize(){
+  const r = document.getElementById('resizer'); let on=false;
+  const wide = ()=> window.innerWidth>1024;
+  r.addEventListener('pointerdown',e=>{ on=true; r.classList.add('drag'); r.setPointerCapture(e.pointerId) });
+  r.addEventListener('pointermove',e=>{ if(!on)return;
+    if (wide()){ const w = window.innerWidth - e.clientX;
+      document.documentElement.style.setProperty('--panelw', Math.max(320,Math.min(window.innerWidth*0.72,w))+'px') }
+    else { const h = e.clientY; document.documentElement.style.setProperty('--maph', Math.max(180,h)+'px') }
+    if (map) map.invalidateSize();
+  });
+  r.addEventListener('pointerup',e=>{ on=false; r.classList.remove('drag'); if(map) map.invalidateSize() });
+})();
+
+/* ------------------------------------------------------------ go */
+if (!D || !READS.length){
+  document.getElementById('content').innerHTML =
+    '<div class="empty">No records are loaded.</div>';
+} else {
+  runChecks();
+  render();
+  initMap();
+}
+window.__mrv = ()=>({src:SRC,reads:READS.length,farms:Object.keys(farmByKey).length,
+  pipes:Object.keys(pipeById).length,flags:FLAGS.length,
+  byRule:CHECKS.reduce((o,c)=>(o[c.k]=flagsFor(c.k).length,o),{}),
+  stage:state.stage,tab:state.tab});
+</script>
+</body>
+</html>
