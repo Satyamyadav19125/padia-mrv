@@ -20,18 +20,30 @@ The page is **125 KB**.
 
 ## The three stages
 
-**Measurement** — the field record, read three ways, which is the "per pipe / sample / farm"
-split: *Holdings* (each farm, its pipes, what has been read), *Pipes* (each pipe, where it
-stands, its level through the season), *Readings* (every reading, newest first). Selecting
-anything moves the map to it and opens its card. A reading's card carries the level drawn
-against the 30 cm pipe, the photograph slot, the point it was taken at, and the change since
-the previous reading on that same pipe.
+**Measurement** — two menus. *Holdings* is each farm, its pipes and what has been read.
+*Readings* is the whole field record in one place, narrowed by three selectors — village,
+then holding, then pipe. Choosing a pipe puts its latest level and its run through the season
+at the top of the list.
 
-**Verification** — six checks over every reading, and the locations view, which tests each
-pipe point against the boundary drawn for its holding with 30 m of tolerance. Each check
-states what it looked for, so a count of zero reads as a check that ran and found nothing.
+A reading opens as three cards, in this order:
 
-**Report** — the season, the water levels grouped by depth, and the per-village rollup.
+1. **The pipe** — its id, and the level drawn against the 30 cm pipe. The measurement side
+   reports what was recorded; it gives no irrigation advice.
+2. **The record** — date, holding, village, geolocation, whether the point falls inside the
+   boundary, who collected it, the form's own record id, and the change since the previous
+   reading on that same pipe.
+3. **The photograph** — behind a button. Nothing is fetched until it is asked for, so opening
+   a reading stays quick.
+
+**Verification** — grouped by the reason a record needs attention rather than by check:
+*Location*, *Water level*, *Visits*. Each topic lists the checks it covers and then every
+record they caught. Each record can be **accepted or rejected**, and the decision is kept on
+that device; the count on the Verification tab is what is still undecided. Each check states
+what it looked for, so a count of none reads as a check that ran and found nothing.
+
+**Report** — keeps the shape of the Field Atlas: *Overview*, *Water*, *Meter*, *Methane*,
+*Farm info*. Meter and methane have no records in the sample and say what they need instead
+of showing a zero.
 
 ## The checks
 
@@ -61,7 +73,8 @@ into the sample on purpose.
 Holdings carry a plot code and a village. There are no personal names anywhere in the data.
 
 14 holdings · 25 pipes · 1,105 readings · 10 Jun to 20 Oct 2025 · 6 seeded anomalies, each
-found by the check it was written for.
+found by the check it was written for. Each reading also carries an enumerator and a form
+record id, so the record card shows what a connected form would supply.
 
 Rebuild it with:
 

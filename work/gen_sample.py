@@ -23,6 +23,9 @@ class R:
 r = R(20251221)
 
 VILLAGES = ["Dakala", "Sanour", "Rajpura", "Dadhera"]
+# Who collected the reading. Placeholders - a connected form carries the real name.
+SURVEYORS = ["Enumerator 01", "Enumerator 02", "Enumerator 03",
+             "Enumerator 04", "Enumerator 05", "Enumerator 06"]
 # centre of each village cluster, Patiala district
 CENTRE = {"Dakala": (30.418, 76.312), "Sanour": (30.288, 76.470),
           "Rajpura": (30.484, 76.594), "Dadhera": (30.355, 76.238)}
@@ -103,7 +106,11 @@ for f in farms:
                 la = round(p["lat"] + r.rng(-0.00006, 0.00006), 6)
                 ln = round(p["lon"] + r.rng(-0.00006, 0.00006), 6)
             rid += 1
-            rows.append([rid, d, f["key"], p["id"], cm, ln, la, 1 if r.next() > 0.18 else 0])
+            # one enumerator tends to cover a village, so the pick follows the village
+            by = (VILLAGES.index(f["village"]) + (di // 9)) % len(SURVEYORS)
+            sub = "KB25-%05d" % (41000 + rid)
+            rows.append([rid, d, f["key"], p["id"], cm, ln, la,
+                         1 if r.next() > 0.18 else 0, by, sub])
 
 def find(farm, pipe, idx):
     hits = [x for x in rows if x[2] == farm and x[3] == pipe]
@@ -136,7 +143,10 @@ SEEDED.append({"check": "gap", "farm": gapf,
                "what": "No reading recorded on this holding through August."})
 
 rows.sort(key=lambda x: (x[1], x[2], x[3]))
-for i, x in enumerate(rows): x[0] = i + 1
+for i, x in enumerate(rows):
+    x[0] = i + 1
+    # the form's own record id follows submission order, so it is stamped after sorting
+    x[9] = "KB25-%05d" % (41000 + i + 1)
 
 out = {
     "kind": "sample",
@@ -147,9 +157,10 @@ out = {
             "farm or a real measurement.",
     "pipeLength": 30,
     "villages": VILLAGES,
+    "surveyors": SURVEYORS,
     "farms": farms,
     "seeded": SEEDED,
-    "cols": ["id", "date", "farm", "pipe", "cm", "lon", "lat", "photo"],
+    "cols": ["id", "date", "farm", "pipe", "cm", "lon", "lat", "photo", "by", "sub"],
     "rows": rows,
 }
 

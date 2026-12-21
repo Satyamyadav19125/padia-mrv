@@ -4,3 +4,7 @@
 .env.*
 .vercel
 node_modules/
+
+# build scratch - template.html is the only source
+work/app.js
+work/views.js

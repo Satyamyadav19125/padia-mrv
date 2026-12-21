@@ -156,6 +156,25 @@
   .checkrow .cc{font-family:"Fraunces",serif;font-size:19px;font-variant-numeric:tabular-nums;min-width:34px;text-align:right}
   .checkrow .cc.z{color:var(--faint)}
   .checkrow .cc.h{color:var(--flag)}
+  .selrow{display:grid;grid-template-columns:1fr 1fr 1fr;gap:9px;margin-bottom:13px}
+  @media(max-width:560px){ .selrow{grid-template-columns:1fr} }
+  .selrow .fl{font-size:11px;color:var(--muted);margin:0 0 5px 3px;font-weight:700}
+  .selrow select{width:100%;background:var(--panel);border:1.5px solid var(--line-2);color:var(--ink);border-radius:11px;padding:9px 11px;font-size:13.5px;font-family:inherit;font-weight:700}
+  .selrow select:focus{outline:none;border-color:var(--leaf)}
+  .flagcard .fmsg{font-size:13px;font-weight:600;margin:2px 0 11px}
+  .flagcard.decided{opacity:.6}
+  .decide{display:flex;gap:7px;flex-wrap:wrap;align-items:center}
+  .dbtn{border:1px solid var(--line-2);background:var(--panel-2);color:var(--muted);border-radius:10px;padding:7px 13px;font-size:12.5px;font-weight:700}
+  .dbtn:hover{background:var(--panel-3);color:var(--ink)}
+  .dbtn.yes.on{background:var(--ok);color:#06240f;border-color:transparent}
+  html.theme-light .dbtn.yes.on{color:#fff}
+  .dbtn.no.on{background:var(--flag);color:#fff;border-color:transparent}
+  .dbtn.go{margin-left:auto}
+  .photobtn{width:100%;border:1px solid var(--leaf);background:var(--panel-2);color:var(--leaf);border-radius:12px;padding:12px;font-size:13px;font-weight:800}
+  .photobtn:hover{background:var(--leaf);color:#0e1714}
+  html.theme-light .photobtn:hover{color:#fff}
+  .photonote{font-size:11px;color:var(--faint);font-weight:600;margin-top:7px;text-align:center}
+  .shot{width:100%;border-radius:12px;border:1px solid var(--line-2);display:block}
 </style>
 </head>
 <body>
@@ -176,7 +195,7 @@
     <div class="tabs" id="tabs"></div>
     <div class="filters">
       <div class="f1"><div class="fl">Find a holding or pipe</div><input id="q" placeholder="Plot or pipe no…" autocomplete="off"></div>
-      <div class="f2"><div class="fl">Village</div><select id="village"></select></div>
+      <div class="f2" id="villagewrap"><div class="fl">Village</div><select id="village"></select></div>
     </div>
     <div class="content" id="content"></div>
   </aside>
@@ -207,7 +226,9 @@ const GAP_DAYS = 21;           // longer than this without a reading is a gap
 let D = null, SRC = 'sample';
 try { D = JSON.parse(document.getElementById('sample').textContent) } catch(e) { D = null }
 
-const state = { stage:'measure', tab:'farms', sel:null, kind:null, q:'', village:'' };
+const state = { stage:'measure', tab:'farms', sel:null, kind:null, q:'', village:'',
+                 rVillage:'', rFarm:'', rPipe:'' };
+const PHOTO_OPEN = {};   // readings whose photograph has been asked for
 
 const farmByKey = {}, pipeById = {}, pipeFarm = {};
 let READS = [], readsByFarm = {}, readsByPipe = {};
@@ -222,10 +243,11 @@ function indexData(){
   });
   const c = D.cols||[];
   const ix = n => c.indexOf(n);
-  const I = {id:ix('id'),date:ix('date'),farm:ix('farm'),pipe:ix('pipe'),cm:ix('cm'),lon:ix('lon'),lat:ix('lat'),photo:ix('photo')};
+  const I = {id:ix('id'),date:ix('date'),farm:ix('farm'),pipe:ix('pipe'),cm:ix('cm'),lon:ix('lon'),lat:ix('lat'),photo:ix('photo'),by:ix('by'),sub:ix('sub'),url:ix('url')};
   READS = (D.rows||[]).map(r=>({
     id:r[I.id], date:r[I.date], farm:r[I.farm], pipe:r[I.pipe],
-    cm:r[I.cm], lon:r[I.lon], lat:r[I.lat], photo:!!r[I.photo]
+    cm:r[I.cm], lon:r[I.lon], lat:r[I.lat], photo:!!r[I.photo],
+    by:I.by>=0?r[I.by]:null, sub:I.sub>=0?r[I.sub]:null, photoUrl:I.url>=0?r[I.url]:null
   }));
   READS.forEach(v=>{
     (readsByFarm[v.farm]=readsByFarm[v.farm]||[]).push(v);
@@ -352,13 +374,7 @@ const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','De
 function dLabel(s){ if(!s)return '—'; const p=String(s).split('-');
   return p.length<3? s : (+p[2])+' '+MON[+p[1]-1]+' '+p[0] }
 function esc(s){ return String(s==null?'':s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])) }
-function waterWord(cm){
-  if (cm<=0)  return 'The pipe is dry. This is the point at which the field is irrigated again.';
-  if (cm<=5)  return 'Nearly dry. Irrigation is due shortly.';
-  if (cm<=15) return 'Drawing down. The water sits below the surface.';
-  if (cm<=20) return 'Standing water in the pipe.';
-  return 'Full. The field has been irrigated recently.';
-}
+/* The measurement side reports what was recorded. It does not advise on irrigation. */
 
 /* ------------------------------------------------------------ map */
 let map, layerFarms, layerPipes, baseSat, basePlain;
@@ -387,7 +403,8 @@ function drawMap(){
     if (!f.poly) return;
     if (state.village && f.village !== state.village) return;
     const isSel = (selKind==='farm' && sel===f.key) ||
-                  (selKind==='pipe' && pipeFarm[sel]===f.key) ||
+                  (state.rFarm===f.key) ||
+                  (state.rPipe && pipeFarm[state.rPipe]===f.key) ||
                   (selKind==='read' && readById(sel) && readById(sel).farm===f.key);
     const col = isSel ? var_('--gold') : farmColour(f);
     L.polygon(f.poly,{color:col,weight:isSel?3:1.6,fillColor:col,fillOpacity:isSel?.3:.14})
@@ -399,7 +416,8 @@ function drawMap(){
     if (state.village && f.village !== state.village) return;
     (f.pipes||[]).forEach(p=>{
       if (p.lat==null) return;
-      const isSel = (selKind==='pipe' && sel===p.id);
+      const isSel = (state.rPipe===p.id) ||
+                    (selKind==='read' && readById(sel) && readById(sel).pipe===p.id);
       const out = f.poly && !inPoly(p.lat,p.lon,f.poly) && distToPoly(p.lat,p.lon,f.poly) > GPS_SLOP;
       const col = isSel? var_('--gold') : (out? var_('--flag') : var_('--water'));
       L.circleMarker([p.lat,p.lon],{radius:isSel?8:5,color:'#fff',weight:1.5,fillColor:col,fillOpacity:1})
@@ -448,16 +466,25 @@ function readById(id){ return READS.find(v=>v.id===id) }
 const STAGES = [
   {k:'measure',icon:'📍',label:'Measurement',sub:'Field record',tabs:[
     {k:'farms',   icon:'🧭',label:'Holdings'},
-    {k:'pipes',   icon:'🔧',label:'Pipes'},
     {k:'readings',icon:'💧',label:'Readings'}]},
   {k:'verify', icon:'🚩',label:'Verification',sub:'Checks',tabs:[
-    {k:'checks',   icon:'🚩',label:'Checks'},
-    {k:'locations',icon:'📍',label:'Locations'}]},
-  {k:'report', icon:'📊',label:'Report',sub:'Kharif 2025',tabs:[
-    {k:'season',  icon:'📊',label:'Season'},
+    {k:'vloc',   icon:'📍',label:'Location'},
+    {k:'vwater', icon:'💧',label:'Water level'},
+    {k:'vvisits',icon:'📅',label:'Visits'}]},
+  {k:'report', icon:'📊',label:'Report',sub:'Season',tabs:[
+    {k:'overview',icon:'📊',label:'Overview'},
     {k:'water',   icon:'💧',label:'Water'},
-    {k:'villages',icon:'🏘',label:'Villages'}]},
+    {k:'meter',   icon:'🔢',label:'Meter'},
+    {k:'methane',  icon:'💨',label:'Methane'},
+    {k:'farminfo',icon:'🧾',label:'Farm info'}]},
 ];
+/* Verification is grouped by the reason a record needs attention, not by the order the
+   checks happen to be written in. */
+const TOPICS = {
+  vloc:   {title:'Location',    lede:'Where a pipe stands, and whether its point agrees with the boundary drawn for the holding.', rules:['nogps','outside']},
+  vwater: {title:'Water level', lede:'Levels the pipe cannot have shown, or that moved in a way the soil cannot explain.',          rules:['range','fastfall','frozen']},
+  vvisits:{title:'Visits',      lede:'Stretches of the season with no reading on a holding.',                                        rules:['gap']},
+};
 const stageOf = k => STAGES.find(s=>s.k===k);
 
 function setStage(k){
@@ -469,7 +496,11 @@ function setTab(k){ state.tab = k; state.sel=null; state.kind=null; render(); dr
 function select(kind,id){
   state.kind = kind; state.sel = id;
   if (kind==='farm'){ state.stage='measure'; state.tab='farms'; focusFarm(id) }
-  if (kind==='pipe'){ state.stage='measure'; state.tab='pipes'; focusPipe(id) }
+  if (kind==='pipe'){ // a pipe narrows the one reading menu; it is not a page of its own
+    state.kind=null; state.sel=null; state.stage='measure'; state.tab='readings';
+    const pf=farmByKey[pipeFarm[id]];
+    state.rVillage=pf?pf.village:''; state.rFarm=pf?pf.key:''; state.rPipe=id;
+    focusPipe(id) }
   if (kind==='read'){ const v=readById(id); state.stage='measure'; state.tab='readings'; if(v) focusPipe(v.pipe) }
   render(); drawMap();
   document.querySelector('.side').scrollTop = 0;
@@ -477,7 +508,7 @@ function select(kind,id){
 
 function renderStages(){
   document.getElementById('stages').innerHTML = STAGES.map(s=>{
-    const n = s.k==='verify' ? FLAGS.length : 0;
+    const n = s.k==='verify' ? pending(FLAGS) : 0;
     return '<button class="stage" aria-selected="'+(state.stage===s.k)+'" data-stage="'+s.k+'">'+
       '<div class="si">'+s.icon+'</div><div class="sl">'+s.label+
       (n? '<span class="badge">'+fmt(n)+'</span>':'')+'</div><div class="ss">'+s.sub+'</div></button>';
@@ -506,10 +537,14 @@ function render(){
   renderStages(); renderTabs();
   const c = document.getElementById('content');
   const v = {
-    farms:viewFarms, pipes:viewPipes, readings:viewReadings,
-    checks:viewChecks, locations:viewLocations,
-    season:viewSeason, water:viewWater, villages:viewVillages,
+    farms:viewFarms, readings:viewReadings,
+    vloc:()=>viewTopic('vloc'), vwater:()=>viewTopic('vwater'), vvisits:()=>viewTopic('vvisits'),
+    overview:viewOverview, water:viewWater, meter:viewMeter,
+    methane:viewMethane, farminfo:viewFarmInfo,
   }[state.tab];
+  // the reading menu carries its own selectors, so the shared village filter steps aside
+  const vw = document.getElementById('villagewrap');
+  if (vw) vw.style.display = (state.tab==='readings') ? 'none' : '';
   c.innerHTML = v ? v() : '<div class="empty">Nothing here.</div>';
   bind();
   setMapLabel();
@@ -517,6 +552,10 @@ function render(){
 function setMapLabel(){
   const t = stageOf(state.stage).tabs.find(x=>x.k===state.tab) || {label:''};
   let sub = state.village || 'All villages';
+  if (state.tab==='readings')
+    sub = state.rPipe? 'Pipe '+state.rPipe
+        : state.rFarm? 'Plot '+state.rFarm
+        : (state.rVillage || 'All villages');
   if (state.kind==='farm') sub = 'Plot '+state.sel;
   if (state.kind==='pipe') sub = 'Pipe '+state.sel;
   if (state.kind==='read'){ const r=readById(state.sel); if(r) sub = 'Pipe '+r.pipe+' · '+dLabel(r.date) }
@@ -524,7 +563,31 @@ function setMapLabel(){
     '<div class="t">'+esc(t.label)+'</div><div class="s">'+esc(sub)+'</div>';
 }
 
-/* --- Measurement: holdings --- */
+/* --- the pipe gauge, drawn to the length of the pipe ---------------- */
+function gauge(cm,label){
+  const pct = Math.max(0,Math.min(100, cm/PIPE_CM*100));
+  let ticks='';
+  [0,10,20,30].forEach(t=>{
+    ticks += '<div class="tick" style="bottom:'+(t/PIPE_CM*100)+'%"></div>'+
+             '<div class="tl" style="bottom:'+(t/PIPE_CM*100)+'%">'+t+'</div>'; });
+  return '<div class="gauge"><div class="pipe"><div class="fill" style="height:'+pct+'%"></div>'+ticks+'</div>'+
+    '<div><div><span class="gv">'+cm+'</span> <span class="gu">cm</span></div>'+
+    '<div class="gw">'+esc(label)+'</div></div></div>';
+}
+function spark(seq){
+  const W=320,H=74,pad=4,n=seq.length;
+  const x=i=> pad + i*(W-2*pad)/Math.max(1,n-1);
+  const y=v=> H-pad - (Math.max(0,Math.min(PIPE_CM,v))/PIPE_CM)*(H-2*pad);
+  const d = seq.map((v,i)=> (i?'L':'M')+x(i).toFixed(1)+' '+y(v.cm).toFixed(1)).join(' ');
+  const area = d+' L'+x(n-1).toFixed(1)+' '+(H-pad)+' L'+x(0).toFixed(1)+' '+(H-pad)+' Z';
+  return '<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">'+
+    '<path d="'+area+'" fill="'+var_('--water')+'" opacity=".16"/>'+
+    '<path d="'+d+'" fill="none" stroke="'+var_('--water')+'" stroke-width="1.8" stroke-linejoin="round"/></svg>';
+}
+function checkName(k){ const c=CHECKS.find(x=>x.k===k); return c?c.name:k }
+function fact(k,v){ return '<div class="fk">'+k+'</div><div class="fv">'+v+'</div>' }
+
+/* --- Measurement: holdings ----------------------------------------- */
 function viewFarms(){
   if (state.kind==='farm' && farmByKey[state.sel]) return cardFarm(farmByKey[state.sel]);
   const list = visibleFarms();
@@ -546,7 +609,6 @@ function cardFarm(f){
   const seq = readsByFarm[f.key]||[];
   const last = seq[seq.length-1];
   const fl = FLAGS.filter(x=>x.farm===f.key);
-  const dry = seq.filter(v=>v.cm<=0).length;
   return '<button class="back" data-back="1">← All holdings</button>'+
     '<div class="card"><h3>🧭 Plot '+esc(f.key)+'</h3><div class="sub">'+esc(f.village)+' · '+f.acres+' acres</div>'+
     '<div class="facts">'+
@@ -555,7 +617,6 @@ function cardFarm(f){
       fact('First reading',seq.length?dLabel(seq[0].date):'—')+
       fact('Latest reading',last?dLabel(last.date):'—')+
       fact('Latest level',last? last.cm+' cm':'—')+
-      fact('Times the pipe was dry',fmt(dry))+
     '</div>'+
     (fl.length? '<div class="chips"><span class="chip flag">'+fmt(fl.length)+' to look at</span></div>'
               : '<div class="chips"><span class="chip ok">Nothing flagged</span></div>')+
@@ -563,7 +624,7 @@ function cardFarm(f){
     '<div class="secttl">🔧 Pipes on this holding</div>'+
     (f.pipes||[]).map(p=>{
       const s2 = readsByPipe[p.id]||[], l2 = s2[s2.length-1];
-      return '<button class="row" data-sel="pipe" data-id="'+esc(p.id)+'"><div class="ri">🔧</div>'+
+      return '<button class="row" data-pipe="'+esc(p.id)+'"><div class="ri">🔧</div>'+
         '<div><div class="rt">Pipe '+esc(p.id)+'</div><div class="rs">'+
         (p.lat==null? 'no point recorded' : p.lat.toFixed(5)+', '+p.lon.toFixed(5))+
         ' · '+fmt(s2.length)+' reading'+(s2.length===1?'':'s')+'</div></div>'+
@@ -572,90 +633,63 @@ function cardFarm(f){
     '<div class="secttl">💧 Latest readings</div>'+
     seq.slice(-6).reverse().map(rowRead).join('');
 }
-function fact(k,v){ return '<div class="fk">'+k+'</div><div class="fv">'+v+'</div>' }
 
-/* --- Measurement: pipes --- */
-function viewPipes(){
-  if (state.kind==='pipe' && pipeById[state.sel]) return cardPipe(pipeById[state.sel]);
-  const rows = [];
-  visibleFarms().forEach(f=>(f.pipes||[]).forEach(p=>rows.push({p,f})));
-  return '<h2>Pipes</h2><div class="lede">Each pipe registered in the field, where it stands and what it has recorded.</div>'+
-    sampleBar()+
-    (rows.length? rows.map(({p,f})=>{
-      const s2 = readsByPipe[p.id]||[], l2 = s2[s2.length-1];
-      const noPt = p.lat==null;
-      return '<button class="row" data-sel="pipe" data-id="'+esc(p.id)+'"><div class="ri">🔧</div>'+
-        '<div><div class="rt">Pipe '+esc(p.id)+(noPt?' <span class="chip flag">no point</span>':'')+'</div>'+
-        '<div class="rs">plot '+esc(f.key)+' · '+esc(f.village)+' · '+fmt(s2.length)+' reading'+(s2.length===1?'':'s')+'</div></div>'+
-        '<div class="rv">'+(l2? l2.cm+'<span class="u"> cm</span>':'—')+
-        '<div class="rs" style="text-align:right">'+(l2?dLabel(l2.date):'—')+'</div></div></button>';
-    }).join('') : '<div class="empty">No pipe matches.</div>');
-}
-function cardPipe(p){
-  const fk = pipeFarm[p.id], f = farmByKey[fk];
-  const seq = readsByPipe[p.id]||[];
-  const last = seq[seq.length-1];
-  const fl = FLAGS.filter(x=>x.pipe===p.id);
-  const lo = seq.length? Math.min(...seq.map(v=>v.cm)) : null;
-  const hi = seq.length? Math.max(...seq.map(v=>v.cm)) : null;
-  return '<button class="back" data-back="1">← All pipes</button>'+
-    '<div class="card"><h3>🔧 Pipe '+esc(p.id)+'</h3><div class="sub">plot '+esc(fk)+' · '+esc(f?f.village:'')+'</div>'+
-    (last? gauge(last.cm, 'Latest reading, '+dLabel(last.date)) : '<div class="empty">No reading on this pipe.</div>')+
-    '</div>'+
-    (seq.length>1? '<div class="card"><h3>Level through the season</h3><div class="sub">'+
-      fmt(seq.length)+' readings · '+dLabel(seq[0].date)+' to '+dLabel(last.date)+'</div>'+spark(seq)+'</div>' : '')+
-    '<div class="card"><h3>Where it stands</h3><div class="sub">The point recorded for this pipe</div><div class="facts">'+
-      fact('Point',p.lat==null?'not recorded':p.lat.toFixed(5)+', '+p.lon.toFixed(5))+
-      fact('Inside its boundary', p.lat==null? '—' : (f&&f.poly? (inPoly(p.lat,p.lon,f.poly)?'Yes':
-            Math.round(distToPoly(p.lat,p.lon,f.poly))+' m outside') : '—'))+
-      fact('Lowest level',lo==null?'—':lo+' cm')+
-      fact('Highest level',hi==null?'—':hi+' cm')+
-    '</div>'+
-    (fl.length? '<div class="chips">'+fl.map(x=>'<span class="chip flag">'+esc(checkName(x.rule))+'</span>').join('')+'</div>':'')+
-    '</div>'+
-    '<div class="secttl">💧 Readings</div>'+
-    seq.slice().reverse().slice(0,24).map(rowRead).join('');
-}
-function checkName(k){ const c=CHECKS.find(x=>x.k===k); return c?c.name:k }
-
-function gauge(cm,label){
-  const pct = Math.max(0,Math.min(100, cm/PIPE_CM*100));
-  let ticks='';
-  [0,10,20,30].forEach(t=>{ const y=100-(t/PIPE_CM*100);
-    ticks += '<div class="tick" style="bottom:'+(t/PIPE_CM*100)+'%"></div><div class="tl" style="bottom:'+(t/PIPE_CM*100)+'%">'+t+'</div>'; });
-  return '<div class="gauge"><div class="pipe"><div class="fill" style="height:'+pct+'%"></div>'+ticks+'</div>'+
-    '<div><div><span class="gv">'+cm+'</span> <span class="gu">cm</span></div>'+
-    '<div class="gw">'+esc(label)+'</div><div class="gw">'+waterWord(cm)+'</div></div></div>';
-}
-function spark(seq){
-  const W=320,H=74,pad=4;
-  const n=seq.length;
-  const x=i=> pad + i*(W-2*pad)/Math.max(1,n-1);
-  const y=v=> H-pad - (Math.max(0,Math.min(PIPE_CM,v))/PIPE_CM)*(H-2*pad);
-  const d = seq.map((v,i)=> (i?'L':'M')+x(i).toFixed(1)+' '+y(v.cm).toFixed(1)).join(' ');
-  const area = d+' L'+x(n-1).toFixed(1)+' '+(H-pad)+' L'+x(0).toFixed(1)+' '+(H-pad)+' Z';
-  return '<svg class="spark" viewBox="0 0 '+W+' '+H+'" preserveAspectRatio="none">'+
-    '<path d="'+area+'" fill="'+var_('--water')+'" opacity=".16"/>'+
-    '<path d="'+d+'" fill="none" stroke="'+var_('--water')+'" stroke-width="1.8" stroke-linejoin="round"/>'+
-    '</svg>';
-}
-
-/* --- Measurement: readings --- */
+/* --- Measurement: readings ------------------------------------------
+   One menu covers the whole field record. The three selectors narrow it by
+   village, then holding, then pipe; selecting a reading opens its record.    */
 function rowRead(v){
   return '<button class="row" data-sel="read" data-id="'+v.id+'"><div class="ri">💧</div>'+
     '<div><div class="rt">'+dLabel(v.date)+'</div><div class="rs">pipe '+esc(v.pipe)+' · plot '+esc(v.farm)+
     (v.photo?' · photograph':'')+'</div></div>'+
     '<div class="rv">'+v.cm+'<span class="u"> cm</span></div></button>';
 }
+function readingFilters(){
+  const vs = (D.villages||[]).slice().sort();
+  const farms = (D.farms||[]).filter(f=>!state.rVillage || f.village===state.rVillage)
+                             .map(f=>f.key).sort();
+  if (state.rFarm && farms.indexOf(state.rFarm)<0) state.rFarm='';
+  const pipes = (D.farms||[])
+    .filter(f=>(!state.rVillage||f.village===state.rVillage) && (!state.rFarm||f.key===state.rFarm))
+    .reduce((a,f)=>a.concat((f.pipes||[]).map(p=>p.id)),[]).sort();
+  if (state.rPipe && pipes.indexOf(state.rPipe)<0) state.rPipe='';
+  const opt=(v,sel)=>'<option value="'+esc(v)+'"'+(sel===v?' selected':'')+'>'+esc(v)+'</option>';
+  return '<div class="selrow">'+
+    '<div><div class="fl">Village</div><select data-r="rVillage">'+
+      '<option value="">All villages ('+vs.length+')</option>'+vs.map(v=>opt(v,state.rVillage)).join('')+'</select></div>'+
+    '<div><div class="fl">Holding</div><select data-r="rFarm">'+
+      '<option value="">All holdings ('+farms.length+')</option>'+farms.map(v=>opt(v,state.rFarm)).join('')+'</select></div>'+
+    '<div><div class="fl">Pipe</div><select data-r="rPipe">'+
+      '<option value="">All pipes ('+pipes.length+')</option>'+pipes.map(v=>opt(v,state.rPipe)).join('')+'</select></div>'+
+    '</div>';
+}
+function readingList(){
+  return READS.filter(v=>{
+    const f = farmByKey[v.farm];
+    if (state.rVillage && (!f || f.village!==state.rVillage)) return false;
+    if (state.rFarm && v.farm!==state.rFarm) return false;
+    if (state.rPipe && v.pipe!==state.rPipe) return false;
+    if (state.q){ const q=state.q.toLowerCase();
+      if (!(v.pipe.toLowerCase().includes(q) || v.farm.toLowerCase().includes(q) ||
+            (v.sub||'').toLowerCase().includes(q))) return false }
+    return true;
+  });
+}
 function viewReadings(){
   if (state.kind==='read' && readById(state.sel)) return cardRead(readById(state.sel));
-  const ok = {}; visibleFarms().forEach(f=>ok[f.key]=1);
-  const list = READS.filter(v=>ok[v.farm] && (!state.q ||
-    v.pipe.toLowerCase().includes(state.q.toLowerCase()) || v.farm.toLowerCase().includes(state.q.toLowerCase())))
-    .slice().reverse();
+  const list = readingList().slice().reverse();
   const shown = list.slice(0,120);
-  return '<h2>Readings</h2><div class="lede">Every reading on file, newest first — the level in the pipe, where it was taken and whether a photograph came with it.</div>'+
-    sampleBar()+
+  // when one pipe is picked, its run through the season is worth seeing at the top
+  let head = '';
+  if (state.rPipe){
+    const p = pipeById[state.rPipe], seq = readsByPipe[state.rPipe]||[];
+    const last = seq[seq.length-1], f = farmByKey[pipeFarm[state.rPipe]];
+    head = '<div class="card"><h3>🔧 Pipe '+esc(state.rPipe)+'</h3>'+
+      '<div class="sub">plot '+esc(f?f.key:'')+' · '+esc(f?f.village:'')+'</div>'+
+      (last? gauge(last.cm,'Latest reading, '+dLabel(last.date)) : '<div class="empty">No reading on this pipe.</div>')+
+      (seq.length>1? spark(seq) : '')+'</div>';
+  }
+  return '<h2>Readings</h2><div class="lede">The whole field record. Narrow it by village, holding or pipe, then open a reading to see what was collected with it.</div>'+
+    sampleBar()+ readingFilters()+ head+
     '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(list.length)+'</div><div class="k">readings</div></div>'+
     '<div class="kpi"><div class="n num">'+fmt(list.filter(v=>v.photo).length)+'</div><div class="k">with a photograph</div></div>'+
     '<div class="kpi"><div class="n num">'+fmt(list.filter(v=>v.cm<=0).length)+'</div><div class="k">dry pipe</div></div></div>'+
@@ -668,130 +702,151 @@ function cardRead(v){
   const i = seq.findIndex(x=>x.id===v.id);
   const prev = i>0? seq[i-1] : null;
   const fl = FLAGS.filter(x=>x.read===v.id);
-  let where = 'not recorded';
+  let bound = 'no point recorded';
   if (v.lat!=null && f && f.poly){
-    where = inPoly(v.lat,v.lon,f.poly) ? 'Inside the boundary of plot '+v.farm
-          : Math.round(distToPoly(v.lat,v.lon,f.poly))+' m outside plot '+v.farm;
-  } else if (v.lat!=null) where = v.lat.toFixed(5)+', '+v.lon.toFixed(5);
+    bound = inPoly(v.lat,v.lon,f.poly) ? 'Inside the boundary'
+          : Math.round(distToPoly(v.lat,v.lon,f.poly))+' m outside the boundary';
+  }
+  const shot = PHOTO_OPEN[v.id];
   return '<button class="back" data-back="1">← All readings</button>'+
-    '<div class="card"><h3>💧 '+dLabel(v.date)+'</h3><div class="sub">pipe '+esc(v.pipe)+' · plot '+esc(v.farm)+' · '+esc(f?f.village:'')+'</div>'+
+    // the pipe, then the level it showed
+    '<div class="card"><h3>🔧 Pipe '+esc(v.pipe)+'</h3><div class="sub">plot '+esc(v.farm)+' · '+esc(f?f.village:'')+'</div>'+
     gauge(v.cm,'Water level in the pipe')+
     (fl.length? '<div class="chips">'+fl.map(x=>'<span class="chip flag">'+esc(checkName(x.rule))+'</span>').join('')+'</div>':'')+
     '</div>'+
-    '<div class="card"><h3>📷 Photograph</h3><div class="sub">'+(v.photo?'Recorded with this reading':'Not recorded with this reading')+'</div>'+
-    '<div class="photo"><div class="pi">'+(v.photo?'🖼':'—')+'</div>'+
-    (v.photo? 'The photograph itself is not part of the sample data.' : 'No photograph came with this reading.')+'</div></div>'+
-    '<div class="card"><h3>📍 Where and when</h3><div class="sub">The point the reading was taken at</div><div class="facts">'+
+    // everything the form recorded with it
+    '<div class="card"><h3>🧾 The record</h3><div class="sub">What was collected with this reading</div><div class="facts">'+
       fact('Date',dLabel(v.date))+
-      fact('Point',v.lat==null?'not recorded':v.lat.toFixed(5)+', '+v.lon.toFixed(5))+
-      fact('Against the boundary',where)+
+      fact('Holding','plot '+esc(v.farm))+
+      fact('Village',esc(f?f.village:'—'))+
+      fact('Geolocation',v.lat==null?'not recorded':v.lat.toFixed(6)+', '+v.lon.toFixed(6))+
+      fact('Against the boundary',bound)+
+      fact('Collected by',esc(surveyorOf(v)))+
+      fact('Record id',esc(v.sub||'—'))+
       fact('Previous reading',prev? prev.cm+' cm on '+dLabel(prev.date) : 'none on this pipe')+
       fact('Change',prev? (v.cm-prev.cm>0?'+':'')+(v.cm-prev.cm).toFixed(1)+' cm over '+fmt(days(prev.date,v.date))+' days' : '—')+
-    '</div></div>';
+    '</div></div>'+
+    // the photograph, fetched only when asked for
+    '<div class="card"><h3>📷 Photograph</h3><div class="sub">'+
+      (v.photo?'Recorded with this reading':'Not recorded with this reading')+'</div>'+
+    (!v.photo
+      ? '<div class="photo"><div class="pi">—</div>No photograph came with this reading.</div>'
+      : shot
+        ? (SRC==='sample'
+            ? '<div class="photo"><div class="pi">🖼</div>The sample records mark which readings carry a photograph. The image itself is not part of the sample.</div>'
+            : '<img class="shot" src="api/photo?u='+encodeURIComponent(v.photoUrl||'')+'" alt="Photograph taken with this reading">')
+        : '<button class="photobtn" data-photo="'+v.id+'">Open the photograph</button>'+
+          '<div class="photonote">Photographs load only when asked for, so opening a reading stays quick.</div>')+
+    '</div>';
+}
+function surveyorOf(v){
+  if (v.by==null) return '—';
+  if (typeof v.by === 'string') return v.by;
+  const s = D.surveyors||[];
+  return s[v.by]!=null ? s[v.by] : '—';
 }
 
-/* --- Verification --- */
-function viewChecks(){
-  if (state.kind==='rule'){
-    const rule = state.sel, c = CHECKS.find(x=>x.k===rule), list = flagsFor(rule);
-    return '<button class="back" data-back="1">← All checks</button>'+
-      '<div class="card"><h3>🚩 '+esc(c.name)+'</h3><div class="sub">'+esc(c.desc)+'</div>'+
-      '<div class="facts">'+fact('Records flagged',fmt(list.length))+'</div></div>'+
-      (list.length? list.map(x=>
-        '<button class="row" data-sel="'+(x.read?'read':(x.pipe?'pipe':'farm'))+'" data-id="'+esc(x.read||x.pipe||x.farm)+'">'+
-        '<div class="ri">🚩</div><div><div class="rt">'+(x.pipe? 'Pipe '+esc(x.pipe) : 'Plot '+esc(x.farm))+'</div>'+
-        '<div class="rs">'+esc(x.msg)+'</div></div>'+
-        '<div class="rv" style="font-size:11.5px;color:var(--muted)">'+(x.date?dLabel(x.date):'')+'</div></button>').join('')
-        : '<div class="empty">Nothing flagged by this check.</div>');
-  }
-  const total = FLAGS.length;
-  const recs = new Set(FLAGS.map(f=>f.read||f.pipe||f.farm)).size;
-  return '<h2>Verification</h2><div class="lede">'+fmt(CHECKS.length)+' checks run over every reading on file. Each one states what it looked for and what it found.</div>'+
+/* --- Verification ----------------------------------------------------
+   Grouped by the reason a record needs attention. Each item can be accepted
+   or rejected, and the decision is kept on this device.                     */
+function flagKey(x){ return x.rule+'|'+(x.read||x.pipe||x.farm||'')+'|'+(x.date||'') }
+let DECIDE = {};
+try { DECIDE = JSON.parse(localStorage.getItem('mrv-decisions')||'{}') } catch(e) { DECIDE = {} }
+function decide(key,val){
+  if (DECIDE[key]===val) delete DECIDE[key]; else DECIDE[key]=val;
+  try{ localStorage.setItem('mrv-decisions',JSON.stringify(DECIDE)) }catch(e){}
+  render();
+}
+function topicFlags(tk){ const t=TOPICS[tk]; return FLAGS.filter(f=>t.rules.indexOf(f.rule)>=0) }
+function pending(list){ return list.filter(x=>!DECIDE[flagKey(x)]).length }
+
+function viewTopic(tk){
+  const t = TOPICS[tk];
+  const list = topicFlags(tk);
+  const open = pending(list);
+  const checks = t.rules.map(r=>CHECKS.find(c=>c.k===r)).filter(Boolean);
+  return '<h2>'+esc(t.title)+'</h2><div class="lede">'+esc(t.lede)+'</div>'+
     sampleBar()+
-    '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(READS.length)+'</div><div class="k">readings checked</div></div>'+
-    '<div class="kpi"><div class="n num" style="color:'+(total?'var(--flag)':'var(--ok)')+'">'+fmt(total)+'</div><div class="k">to look at</div></div>'+
-    '<div class="kpi"><div class="n num">'+fmt(recs)+'</div><div class="k">records involved</div></div></div>'+
-    '<div class="card"><h3>The checks</h3><div class="sub">Select a check to see what it found</div>'+
-    CHECKS.map(c=>{ const n = flagsFor(c.k).length;
-      return '<div class="checkrow" data-rule="'+c.k+'" style="cursor:pointer">'+
-        '<div class="ri" style="width:30px;height:30px;border-radius:9px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;border:1px solid var(--line)">'+(n?'🚩':'✓')+'</div>'+
+    '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(list.length)+'</div><div class="k">to look at</div></div>'+
+    '<div class="kpi"><div class="n num" style="color:'+(open?'var(--flag)':'var(--ok)')+'">'+fmt(open)+'</div><div class="k">not yet decided</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(list.length-open)+'</div><div class="k">decided</div></div></div>'+
+    '<div class="card"><h3>What is checked here</h3><div class="sub">Each states what it looked for, so a count of none is a check that ran</div>'+
+    checks.map(c=>{ const n=flagsFor(c.k).length;
+      return '<div class="checkrow"><div class="ri" style="width:30px;height:30px;border-radius:9px;background:var(--panel-2);display:flex;align-items:center;justify-content:center;border:1px solid var(--line)">'+(n?'🚩':'✓')+'</div>'+
         '<div><div class="cn">'+esc(c.name)+'</div><div class="cd">'+esc(c.desc)+'</div></div>'+
         '<div class="cc num '+(n?'h':'z')+'">'+fmt(n)+'</div></div>';
     }).join('')+'</div>'+
-    (D.seeded && D.seeded.length ? '<div class="card"><h3>⚠ Anomalies placed in the sample</h3>'+
-      '<div class="sub">These were written into the sample records on purpose, so each check has something to find</div>'+
-      '<div class="facts">'+D.seeded.map(s=>fact(checkName(s.check), esc(s.what))).join('')+'</div></div>' : '');
+    (list.length? list.map(flagCard).join('') : '<div class="empty">Nothing needs attention here.</div>');
 }
-function viewLocations(){
-  const rows = [];
-  (D.farms||[]).forEach(f=>{
-    if (state.village && f.village!==state.village) return;
-    (f.pipes||[]).forEach(p=>{
-      let status, col, d=null;
-      if (p.lat==null){ status='No point recorded'; col='--faint' }
-      else if (!f.poly){ status='No boundary to check against'; col='--faint' }
-      else if (inPoly(p.lat,p.lon,f.poly)){ status='Inside the boundary'; col='--ok' }
-      else { d = Math.round(distToPoly(p.lat,p.lon,f.poly));
-             status = d<=GPS_SLOP ? d+' m out, within tolerance' : d+' m outside the boundary';
-             col = d<=GPS_SLOP ? '--gold' : '--flag' }
-      rows.push({p,f,status,col,d});
-    });
-  });
-  const bad = rows.filter(r=>r.col==='--flag').length;
-  const none = rows.filter(r=>r.col==='--faint').length;
-  return '<h2>Locations</h2><div class="lede">Every pipe point tested against the boundary drawn for its holding, with '+GPS_SLOP+' m of tolerance.</div>'+
-    sampleBar()+
-    '<div class="kpis"><div class="kpi"><div class="n num">'+fmt(rows.length-bad-none)+'</div><div class="k">points sitting right</div></div>'+
-    '<div class="kpi"><div class="n num" style="color:var(--flag)">'+fmt(bad)+'</div><div class="k">outside the boundary</div></div>'+
-    '<div class="kpi"><div class="n num" style="color:var(--faint)">'+fmt(none)+'</div><div class="k">no point recorded</div></div></div>'+
-    rows.map(r=>'<button class="row" data-sel="pipe" data-id="'+esc(r.p.id)+'"><div class="ri">📍</div>'+
-      '<div><div class="rt">Pipe '+esc(r.p.id)+'</div><div class="rs">plot '+esc(r.f.key)+' · '+esc(r.f.village)+'</div></div>'+
-      '<div class="rv" style="font-size:11.5px;color:'+var_(r.col)+'">'+esc(r.status)+'</div></button>').join('');
+function flagCard(x){
+  const key = flagKey(x), d = DECIDE[key];
+  const where = x.pipe? 'Pipe '+esc(x.pipe) : 'Plot '+esc(x.farm);
+  const target = x.read? 'read' : (x.pipe? 'pipe' : 'farm');
+  return '<div class="card flagcard'+(d?' decided':'')+'">'+
+    '<h3>🚩 '+where+(x.date?' · '+dLabel(x.date):'')+'</h3>'+
+    '<div class="sub">'+esc(checkName(x.rule))+'</div>'+
+    '<div class="fmsg">'+esc(x.msg)+'</div>'+
+    '<div class="decide">'+
+      '<button class="dbtn yes'+(d==='ok'?' on':'')+'" data-dec="'+esc(key)+'" data-val="ok">Accept</button>'+
+      '<button class="dbtn no'+(d==='bad'?' on':'')+'" data-dec="'+esc(key)+'" data-val="bad">Reject</button>'+
+      '<button class="dbtn go" data-sel="'+target+'" data-id="'+esc(String(x.read||x.pipe||x.farm))+'">Open the record</button>'+
+      (d? '<span class="chip '+(d==='ok'?'ok':'flag')+'">'+(d==='ok'?'Accepted':'Rejected')+'</span>' : '')+
+    '</div></div>';
 }
 
-/* --- Report --- */
+/* --- Report ----------------------------------------------------------
+   The reporting side keeps the shape of the Field Atlas: an overview, then a
+   menu per source. Meter and methane have no records here and say so.       */
 function seasonStats(){
-  const list = READS;
-  const dry = list.filter(v=>v.cm<=0).length;
-  const avg = list.length? list.reduce((s,v)=>s+v.cm,0)/list.length : 0;
-  const farms = Object.keys(farmByKey).length;
+  const dry = READS.filter(v=>v.cm<=0).length;
+  const avg = READS.length? READS.reduce((s,v)=>s+v.cm,0)/READS.length : 0;
   const acres = (D.farms||[]).reduce((s,f)=>s+(f.acres||0),0);
   const pipes = Object.values(farmByKey).reduce((s,f)=>s+(f.pipes||[]).length,0);
-  return {list,dry,avg,farms,acres,pipes};
+  return {dry,avg,farms:Object.keys(farmByKey).length,acres,pipes};
 }
-function viewSeason(){
+function villageRoll(){
+  const by = {};
+  (D.farms||[]).forEach(f=>{
+    const v = by[f.village] = by[f.village] || {farms:0,acres:0,pipes:0,reads:0,flags:0};
+    v.farms++; v.acres+=f.acres||0; v.pipes+=(f.pipes||[]).length;
+    v.reads += (readsByFarm[f.key]||[]).length;
+    v.flags += FLAGS.filter(x=>x.farm===f.key).length;
+  });
+  return by;
+}
+function viewOverview(){
   const s = seasonStats();
-  const first = READS.length? READS[0].date : null, last = READS.length? READS[READS.length-1].date : null;
-  return '<h2>'+esc(D.season||'Season')+'</h2><div class="lede">The season as it stands across every holding on the project.</div>'+
+  const by = villageRoll(), keys = Object.keys(by).sort();
+  const max = Math.max(1,...keys.map(k=>by[k].reads));
+  return '<h2>Overview</h2><div class="lede">The season as it stands across every holding on the project.</div>'+
     sampleBar()+
     '<div class="kpis">'+
     '<div class="kpi"><div class="n num">'+fmt(s.farms)+'</div><div class="k">holdings</div></div>'+
     '<div class="kpi"><div class="n num">'+fmt(s.acres,1)+'</div><div class="k">acres</div></div>'+
     '<div class="kpi"><div class="n num">'+fmt(s.pipes)+'</div><div class="k">pipes</div></div>'+
-    '<div class="kpi"><div class="n num">'+fmt(s.list.length)+'</div><div class="k">readings</div></div>'+
+    '<div class="kpi"><div class="n num">'+fmt(READS.length)+'</div><div class="k">readings</div></div>'+
     '<div class="kpi"><div class="n num">'+fmt(s.avg,1)+'</div><div class="k">average level, cm</div></div>'+
     '<div class="kpi"><div class="n num">'+fmt(s.dry)+'</div><div class="k">dry-pipe readings</div></div>'+
     '</div>'+
-    '<div class="card"><h3>The season</h3><div class="sub">What the record covers</div><div class="facts">'+
-      fact('First reading',dLabel(first))+
-      fact('Latest reading',dLabel(last))+
+    '<div class="card"><h3>What the record covers</h3><div class="facts">'+
+      fact('First reading',READS.length?dLabel(READS[0].date):'—')+
+      fact('Latest reading',READS.length?dLabel(READS[READS.length-1].date):'—')+
       fact('Readings with a photograph',fmt(READS.filter(v=>v.photo).length)+' of '+fmt(READS.length))+
       fact('Records to look at',fmt(FLAGS.length))+
+      fact('Still to decide',fmt(pending(FLAGS)))+
     '</div></div>'+
-    '<div class="card"><h3>💧 What the readings show</h3><div class="sub">Alternate wetting and drying holds the water below the surface between irrigations</div>'+
-    '<div class="facts">'+
-      fact('Dry pipe, irrigation due',fmt(s.dry)+' readings')+
-      fact('Below 15 cm',fmt(READS.filter(v=>v.cm>0&&v.cm<15).length)+' readings')+
-      fact('15 cm and above',fmt(READS.filter(v=>v.cm>=15).length)+' readings')+
-    '</div></div>';
+    '<div class="card"><h3>🏘 Readings by village</h3><div class="sub">'+fmt(keys.length)+' villages</div><div class="bars">'+
+    keys.map(k=>'<div class="bar"><div class="bn">'+esc(k)+'</div>'+
+      '<div class="bb" style="width:'+(by[k].reads/max*100)+'%"></div>'+
+      '<div class="bv num">'+fmt(by[k].reads)+'</div></div>').join('')+'</div></div>';
 }
 function viewWater(){
   const bands = [
-    {k:'Dry (0 cm)',      t:v=>v.cm<=0,            c:'--soil'},
-    {k:'1 – 5 cm',        t:v=>v.cm>0&&v.cm<=5,    c:'--gold'},
-    {k:'6 – 15 cm',       t:v=>v.cm>5&&v.cm<=15,   c:'--leaf'},
-    {k:'16 – 25 cm',      t:v=>v.cm>15&&v.cm<=25,  c:'--water'},
-    {k:'Above 25 cm',     t:v=>v.cm>25,            c:'--violet'},
+    {k:'Dry (0 cm)',  t:v=>v.cm<=0,           c:'--soil'},
+    {k:'1 – 5 cm',    t:v=>v.cm>0&&v.cm<=5,   c:'--gold'},
+    {k:'6 – 15 cm',   t:v=>v.cm>5&&v.cm<=15,  c:'--leaf'},
+    {k:'16 – 25 cm',  t:v=>v.cm>15&&v.cm<=25, c:'--water'},
+    {k:'Above 25 cm', t:v=>v.cm>25,           c:'--violet'},
   ];
   const max = Math.max(1,...bands.map(b=>READS.filter(b.t).length));
   return '<h2>Water</h2><div class="lede">Where the water sat in the pipe across every reading on file.</div>'+
@@ -806,31 +861,39 @@ function viewWater(){
     Object.keys(readsByPipe).map(pid=>{
       const s2=readsByPipe[pid]; return {pid,avg:s2.reduce((a,v)=>a+v.cm,0)/s2.length};
     }).sort((a,b)=>b.avg-a.avg).slice(0,14).map(r=>
-      '<div class="bar" data-sel="pipe" data-id="'+esc(r.pid)+'"><div class="bn">'+esc(r.pid)+'</div>'+
+      '<div class="bar" data-pipe="'+esc(r.pid)+'"><div class="bn">'+esc(r.pid)+'</div>'+
       '<div class="bb" style="width:'+(r.avg/PIPE_CM*100)+'%;background:'+var_('--water')+'"></div>'+
       '<div class="bv num">'+r.avg.toFixed(1)+'</div></div>').join('')+'</div></div>';
 }
-function viewVillages(){
-  const by = {};
-  (D.farms||[]).forEach(f=>{
-    const v = by[f.village] = by[f.village] || {farms:0,acres:0,pipes:0,reads:0,flags:0};
-    v.farms++; v.acres+=f.acres||0; v.pipes+=(f.pipes||[]).length;
-    v.reads += (readsByFarm[f.key]||[]).length;
-    v.flags += FLAGS.filter(x=>x.farm===f.key).length;
-  });
-  const keys = Object.keys(by).sort();
-  const max = Math.max(1,...keys.map(k=>by[k].reads));
-  return '<h2>Villages</h2><div class="lede">The project by village.</div>'+
+function needsSource(title,what,where){
+  return '<h2>'+esc(title)+'</h2><div class="lede">'+esc(what)+'</div>'+ sampleBar()+
+    '<div class="card"><h3>No records yet</h3><div class="sub">This menu is in place and will fill once its source is connected</div>'+
+    '<div class="photo" style="height:92px">'+esc(where)+'</div></div>';
+}
+function viewMeter(){
+  return needsSource('Meter','Water drawn, as recorded by the meter on each holding.',
+    'The sample carries pipe readings only. Meter records arrive with the meter source.');
+}
+function viewMethane(){
+  return needsSource('Methane','Emissions worked out from the water record for each holding.',
+    'Methane is derived once a full season of water records and the holding areas are in place.');
+}
+function viewFarmInfo(){
+  const by = villageRoll(), keys = Object.keys(by).sort();
+  return '<h2>Farm info</h2><div class="lede">The holdings on the project, by village.</div>'+
     sampleBar()+
-    '<div class="card"><h3>Readings by village</h3><div class="sub">'+fmt(keys.length)+' villages</div><div class="bars">'+
-    keys.map(k=>'<div class="bar"><div class="bn">'+esc(k)+'</div>'+
-      '<div class="bb" style="width:'+(by[k].reads/max*100)+'%"></div>'+
-      '<div class="bv num">'+fmt(by[k].reads)+'</div></div>').join('')+'</div></div>'+
     keys.map(k=>{ const v=by[k];
       return '<div class="card"><h3>🏘 '+esc(k)+'</h3><div class="facts">'+
         fact('Holdings',fmt(v.farms))+fact('Acres',fmt(v.acres,1))+fact('Pipes',fmt(v.pipes))+
         fact('Readings',fmt(v.reads))+fact('To look at',fmt(v.flags))+'</div></div>';
-    }).join('');
+    }).join('')+
+    '<div class="card"><h3>Every holding</h3><div class="sub">'+fmt((D.farms||[]).length)+' on the project</div>'+
+    (D.farms||[]).slice().sort((a,b)=>a.key.localeCompare(b.key)).map(f=>{
+      const seq=readsByFarm[f.key]||[];
+      return '<button class="row" data-sel="farm" data-id="'+esc(f.key)+'"><div class="ri">🧭</div>'+
+        '<div><div class="rt">Plot '+esc(f.key)+'</div><div class="rs">'+esc(f.village)+' · '+f.acres+' acres</div></div>'+
+        '<div class="rv">'+fmt(seq.length)+'<span class="u"> readings</span></div></button>';
+    }).join('')+'</div>';
 }
 
 /* ----------------------------------------------------------- bind */
@@ -841,8 +904,18 @@ function bind(){
   document.querySelectorAll('[data-back]').forEach(el=>{
     el.onclick = ()=>{ state.sel=null; state.kind=null; render(); drawMap(); fitAll() };
   });
-  document.querySelectorAll('[data-rule]').forEach(el=>{
-    el.onclick = ()=>{ state.kind='rule'; state.sel=el.getAttribute('data-rule'); render() };
+  document.querySelectorAll('[data-pipe]').forEach(el=>{
+    el.onclick = ()=> select('pipe', el.getAttribute('data-pipe'));
+  });
+  document.querySelectorAll('[data-r]').forEach(el=>{
+    el.onchange = ()=>{ state[el.getAttribute('data-r')] = el.value;
+      state.sel=null; state.kind=null; render(); drawMap(); fitAll() };
+  });
+  document.querySelectorAll('[data-dec]').forEach(el=>{
+    el.onclick = e=>{ e.stopPropagation(); decide(el.getAttribute('data-dec'), el.getAttribute('data-val')) };
+  });
+  document.querySelectorAll('[data-photo]').forEach(el=>{
+    el.onclick = ()=>{ PHOTO_OPEN[coerce(el.getAttribute('data-photo'))]=1; render() };
   });
 }
 function coerce(s){ return /^\d+$/.test(s) ? parseInt(s,10) : s }
